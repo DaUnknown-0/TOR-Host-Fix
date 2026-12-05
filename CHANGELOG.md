@@ -1,5 +1,21 @@
 # Changelog: TOR - Host Tools (formerly TOR - Hostfix)
 
+## 1.1.2.1 (2026-12-05, test version)
+
+### Settings sync on start
+- **Every setting goes to all players once more when Start is pressed** (`StartResync.cs`, config
+  `[HostTools] Resync Settings On Start`, default on). The Other Roles shares all options only when a player joins and
+  afterwards just single changes; a player who missed a packet in a wave of joins kept wrong values and played the
+  round with other settings than the host. One full sync during the countdown closes that gap.
+- The sync is spread over a moment (200 options and 900 bytes per packet, 0.15 s apart: about 850 options take some
+  3 seconds), and the countdown cannot end before the last packet is out, also when it is skipped or shortened.
+  With TOR - Forgotten Fixes its paced queue sends the sync, without it Host Tools paces it the same way. The vanilla
+  options go along.
+- Host only, guests need nothing for it. It cannot repair a guest who lacks one of the host's mods: TOR's receiver
+  stops at the first option it does not know.
+- Test (host and two local clients): both clients changed 30 options locally, all three checksums matched again
+  during the countdown and in the round, the ship was up 10.6 s after Start.
+
 ## 1.1.0 (2026-11-13)
 
 ### Statistics, game look, standalone (2026-11-13)

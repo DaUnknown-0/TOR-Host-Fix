@@ -16,7 +16,7 @@
  * connection traffic light (ConnectionLightUI; the measuring stays in Forgotten Fixes, every client answers it, so the
  * panel is there only with that mod).
  * New here: the start check, the settings log, the evening plan, the player notes, the settings rescue after a lost
- * lobby and the lobby guard.
+ * lobby, the lobby guard and the full settings sync when Start is pressed (StartResync).
  *
  * Patches: this plugin patches class by class (PatchAll(Type) does not descend into nested classes), so every
  * tool is patched through PatchTree, which walks the nested classes.
@@ -76,12 +76,13 @@ internal static class HostTools
         LobbySizeLimit.CreateOptions();
         HostNotes.Bind(plugin.Config);
         LobbyGuard.Bind(plugin.Config);
+        StartResync.Bind(plugin.Config);
 
         foreach (var t in new[]
                  {
                      typeof(SettingsPresets), typeof(SettingsPresetsUI), typeof(SettingsShare), typeof(WebConfig), typeof(LobbySizeLimit),
                      typeof(ConnectionLightUI), typeof(StartCheck), typeof(SettingsLog), typeof(EveningPlan),
-                     typeof(HostNotes), typeof(SettingsRescue), typeof(LobbyGuard), typeof(HostToolsUI),
+                     typeof(HostNotes), typeof(SettingsRescue), typeof(LobbyGuard), typeof(StartResync), typeof(HostToolsUI),
                      typeof(GameUI), typeof(ModalGuard), typeof(LobbyPanelGuard), typeof(HostRoundRecorder), typeof(HostMenuUI),
                  })
             PatchTree(harmony, t);

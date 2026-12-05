@@ -31,6 +31,7 @@ Since 1.1.0 the tools work on their own. With [TOR - Forgotten Fixes](https://gi
 - **Player notes**: private notes on players, shown to the host when the player joins.
 - **Settings rescue**: when you are host again and the settings differ from those you last hosted with, yours are offered.
 - **Lobby guard**: your own block list, and a hint when somebody sits in the lobby without Forgotten Fixes.
+- **Settings sync on start**: when you press Start, every setting goes to all players once more, spread over a moment, so nobody plays the round with values he missed in the lobby (config `[HostTools] Resync Settings On Start`, default on).
 
 ### Also
 
