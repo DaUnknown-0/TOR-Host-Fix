@@ -1,28 +1,16 @@
-// TOR Host Fix - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
-// Based on The Other Roles (https://github.com/TheOtherRolesAU/TheOtherRoles), GPL-3.0.
+// TOR Host Fix (C) 2026 DaUnknown-0, GPL-3.0-or-later, based on The Other Roles (GPL-3.0). See LICENSE.
 
 /*
- * HFLocalization - HostFix side of the shared localization system.
- *
- * Same duplicate-the-helper convention as VersionDisplay: HostFix ships its own tiny
- * string tables (hostfix.* keys, embedded as
- * "HostFixPlugin.Resources.Localization.<code>.json") plus a copy of the flat-map JSON
- * loader, and follows the language UsefulTORStuff publishes via AppDomain
- * ("UTS.Loc.ActiveCode" / "UTS.Loc.Epoch"). Without UTS it falls back to the vanilla
- * language setting. Change detection: throttled poll in HudManager.Update +
- * MainMenuManager.Start (attribute patches, picked up by PatchAll).
- *
- * HostFix has no CustomOptions and no RoleInfos - only Tr() for the updater popups and
- * the PingTracker credit line (rendered per frame, so it follows a language switch
- * automatically). Community overrides: hostfix.* keys in
- * BepInEx/config/UTSLocalization/<code>.json (the same file UTS/UC read).
+ * HFLocalization - HostFix side of the shared localization: own hostfix.* tables
+ * ("HostFixPlugin.Resources.Localization.<code>.json") plus a copy of the flat-map loader. Follows the language UTS
+ * publishes via AppDomain ("UTS.Loc.ActiveCode" / "UTS.Loc.Epoch"), else the vanilla setting; polled in
+ * HudManager.Update + MainMenuManager.Start. Overrides: hostfix.* keys in BepInEx/config/UTSLocalization/<code>.json.
  */
 
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
+using System.IO.Compression;
 using System.Text;
 using BepInEx;
 using HarmonyLib;
@@ -117,13 +105,8 @@ namespace HostFixPlugin {
         private static void LoadTable(string code, Dictionary<string, string> into) {
             into.Clear();
             try {
-                var asm = Assembly.GetExecutingAssembly();
-                using var s = asm.GetManifestResourceStream(
-                    $"HostFixPlugin.Resources.Localization.{code}.json");
-                if (s != null) {
-                    using var r = new StreamReader(s, Encoding.UTF8);
-                    ParseFlatJson(r.ReadToEnd(), into);
-                }
+                var json = ReadResource($"Localization.{code}.json");
+                if (json != null) ParseFlatJson(json, into);
             } catch (Exception e) {
                 HostFixPlugin.Logger?.LogWarning($"[HFLoc] embedded table {code} failed: {e.Message}");
             }
@@ -138,6 +121,19 @@ namespace HostFixPlugin {
             } catch (Exception e) {
                 HostFixPlugin.Logger?.LogWarning($"[HFLoc] override table {code} failed: {e.Message}");
             }
+        }
+
+        // Embedded text files live in one Brotli resource (HfPackResources in the csproj): count, then name, length, bytes.
+        internal static string ReadResource(string name) {
+            using var s = typeof(HFLocalization).Assembly.GetManifestResourceStream("HostFixPlugin.Resources.res.br");
+            if (s == null) return null;
+            using var r = new BinaryReader(new BrotliStream(s, CompressionMode.Decompress));
+            for (int n = r.ReadInt32(); n > 0; n--) {
+                string key = r.ReadString();
+                var data = r.ReadBytes(r.ReadInt32());
+                if (key == name) return new StreamReader(new MemoryStream(data), Encoding.UTF8).ReadToEnd();
+            }
+            return null;
         }
 
         private static void ParseFlatJson(string json, Dictionary<string, string> into) {

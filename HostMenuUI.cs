@@ -1,13 +1,9 @@
-// TOR Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
+// TOR Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later. See LICENSE.
 
 /*
- * HostMenuUI - Host Tools' own lobby menu, for a lobby without TOR - Forgotten Fixes (User 2026-11-13: Host Tools has
- * to work without it). With Forgotten Fixes the entries go into its lobby menu (LobbyMenu.HandOver, tried every
- * second because that menu may publish itself after this plugin started) and nothing of this shows.
- *
- * Without it: the corner tile bottom left (the game's own tile sprite with three bars, like Forgotten Fixes' menu),
- * a click opens the list of the visible entries as buttons; a click on an entry runs it and closes the list.
+ * HostMenuUI - Host Tools' own lobby menu when TOR - Forgotten Fixes is missing (User 2026-11-13). With it, entries go
+ * into its menu (LobbyMenu.HandOver, retried every second). Without: a corner tile bottom left (game tile sprite, three
+ * bars); a click lists the visible entries as buttons, clicking one runs it and closes the list.
  */
 
 using System;
@@ -17,8 +13,7 @@ using UnityEngine;
 
 namespace HostFixPlugin;
 
-public class HostMenuUI : MonoBehaviour
-{
+public class HostMenuUI : MonoBehaviour {
     public HostMenuUI(IntPtr ptr) : base(ptr) { }
 
     private static HostMenuUI instance;
@@ -27,10 +22,8 @@ public class HostMenuUI : MonoBehaviour
     private GameObject tileRoot, listRoot;
     private float nextHandOver, lobbySince = -1f;
 
-    public void Update()
-    {
-        try
-        {
+    public void Update() {
+        try {
             float now = Time.realtimeSinceStartup;
             if (!LobbyMenu.UtsMenu && now >= nextHandOver) { nextHandOver = now + 1f; LobbyMenu.HandOver(); }
             HostRoundRecorder.Tick();
@@ -44,32 +37,27 @@ public class HostMenuUI : MonoBehaviour
             if (tileRoot == null) BuildTile();
             if (!tileRoot.activeSelf) tileRoot.SetActive(true);
             if (listRoot != null && Input.GetKeyDown(KeyCode.Escape)) CloseList();
-        }
-        catch (Exception e) { HostFixPlugin.Logger?.LogWarning($"[HostMenu] {e.Message}"); }
+        } catch (Exception e) { HostFixPlugin.Logger?.LogWarning($"[HostMenu] {e.Message}"); }
     }
 
-    private static bool Visible(LobbyMenu.Entry e)
-    {
+    private static bool Visible(LobbyMenu.Entry e) {
         try { return e.Visible == null || e.Visible(); } catch { return false; }
     }
 
-    private void Hide()
-    {
+    private void Hide() {
         if (tileRoot != null && tileRoot.activeSelf) tileRoot.SetActive(false);
         CloseList();
     }
 
     [HideFromIl2Cpp]
-    private void BuildTile()
-    {
+    private void BuildTile() {
         tileRoot = VanillaUI.Canvas("HostToolsMenuTile", 9000, false);
         var tile = VanillaUI.Tile(tileRoot, 76f, VanillaUI.GlyphMenu(), Color.white, ToggleList);
         tile.GetComponent<RectTransform>().anchoredPosition = new Vector2(20f, 20f);
     }
 
     [HideFromIl2Cpp]
-    private void ToggleList()
-    {
+    private void ToggleList() {
         if (listRoot != null) { CloseList(); return; }
         var entries = LobbyMenu.Entries.Where(Visible).OrderBy(e => e.Order).ToList();
         if (entries.Count == 0) return;
@@ -82,8 +70,7 @@ public class HostMenuUI : MonoBehaviour
         float y = VanillaUI.Title(panel, HFLocalization.Tr("hostfix.tools.title"), 12f, 28f);
         y -= 8f;
         var tl = new Vector2(0, 1);
-        foreach (var e in entries)
-        {
+        foreach (var e in entries) {
             var entry = e;
             string label;
             try { label = entry.Label?.Invoke() ?? entry.Id; } catch { label = entry.Id; }
@@ -95,8 +82,7 @@ public class HostMenuUI : MonoBehaviour
     }
 
     [HideFromIl2Cpp]
-    private void CloseList()
-    {
+    private void CloseList() {
         if (listRoot == null) return;
         Destroy(listRoot);
         listRoot = null;
@@ -104,8 +90,7 @@ public class HostMenuUI : MonoBehaviour
     }
 
     [HarmonyPatch(typeof(GameStartManager), nameof(GameStartManager.BeginGame))]
-    private static class BeginGamePatch
-    {
+    private static class BeginGamePatch {
         public static void Postfix() { try { instance?.CloseList(); } catch { } }
     }
 }

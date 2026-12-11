@@ -1,35 +1,21 @@
-// TOR Host Fix - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
-// Based on The Other Roles (https://github.com/TheOtherRolesAU/TheOtherRoles), GPL-3.0.
+// TOR Host Fix (C) 2026 DaUnknown-0, GPL-3.0-or-later, based on The Other Roles (GPL-3.0). See LICENSE.
 
 /*
- * HostFixPlugin - External fix for TOR 4.8.0 host bugs
- *
- * Fixes these issues without modifying TOR source (numbers match the "Fix N" sections below):
- *   1. Host cooldowns freezing (RoleDraft.isRunning stuck at true): reset in resetVariables().
- *   2. Any host-only role/modifier/target assignment exception in the draft
- *      coroutine (covers Guesser gamemode, Lawyer target, and modifiers).
- *   3. Safety net in HudManager.Update: resets a draft stuck with an empty pick order, and
- *      removes disconnected pickers from the pick order (re-sent to every client).
- *   4. Snitch: an evil host was missing from the Snitch's meeting list. The host re-sends its room
- *      after the meeting RPC is out (SnitchHostRoom.cs, config "Fixes / SnitchHostRoom").
- *
- * Strategy: minimal, defensive patches. Don't replace TOR methods — just
- * guard them with try-catch and reset stuck state. This way, if TOR updates
- * its internals, the worst that happens is our patches become no-ops.
- *
- * Note: all fixes run host-only; clients need nothing but TOR.
+ * HostFixPlugin - host-only fixes for TOR 4.8.0 bugs, TOR source untouched ("Fix N" below):
+ *   1. RoleDraft.isRunning stuck at true (host cooldowns freeze): reset in resetVariables().
+ *   2. Exceptions in host-only draft assignment (Guesser gamemode, Lawyer target, modifiers) are swallowed.
+ *   3. HudManager.Update safety net: resets a draft stuck with an empty pick order, drops disconnected pickers.
+ *   4. Snitch: the host re-sends its room after the meeting RPC (SnitchHostRoom.cs, config "Fixes / SnitchHostRoom").
+ * Defensive guards only, so a TOR update turns them into no-ops at worst. Clients need nothing but TOR.
  */
 
 global using Il2CppInterop.Runtime;
 global using Il2CppInterop.Runtime.Attributes;
-global using Il2CppInterop.Runtime.InteropTypes;
 global using Il2CppInterop.Runtime.InteropTypes.Arrays;
 global using Il2CppInterop.Runtime.Injection;
 
 using System;
 using BepInEx;
-using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
@@ -45,24 +31,22 @@ namespace HostFixPlugin;
 [BepInProcess("Among Us.exe")]
 [BepInDependency("me.eisbison.theotherroles", BepInDependency.DependencyFlags.HardDependency)]
 [BepInDependency("com.tormod.usefultorstuff", BepInDependency.DependencyFlags.SoftDependency)]
-public class HostFixPlugin : BasePlugin
-{
+public class HostFixPlugin : BasePlugin {
     public const string PluginGuid = "com.trackerteam.hostfix";
     // The public name since 2026-11-11 (before: "TOR - Hostfix"). Guid, DLL name and repository stay: the updater,
     // the mod sync, the Mod Manager and every existing config hang on them.
     public const string PluginName = "TOR - Host Tools";
-    public const string PluginVersion = "1.1.2.1";
+    public const string PluginVersion = "1.1.3";
     public static readonly System.Version Version = System.Version.Parse(PluginVersion);
 
     public static ManualLogSource Logger { get; private set; }
 
-    // Cached reflection handles — resolved once at startup
+    // Cached reflection handles - resolved once at startup
     internal static FieldInfo RoleDraftIsRunningField;
     internal static FieldInfo RoleDraftPickOrderField;
     internal static Assembly TORAssembly;
 
-    public override void Load()
-    {
+    public override void Load() {
         Logger = Log;
         Logger.LogInfo($"{PluginName} v{PluginVersion} loading...");
 
@@ -73,7 +57,7 @@ public class HostFixPlugin : BasePlugin
         // AppDomain publizierten Sprache (HFLocalization; Poll-Patches unten via PatchAll).
         HFLocalization.Initialize();
 
-        // Im Mod-Manager registrieren — auch wenn deaktiviert, damit der Mod dort sichtbar bleibt
+        // Im Mod-Manager registrieren - auch wenn deaktiviert, damit der Mod dort sichtbar bleibt
         // und wieder aktiviert werden kann. RuntimeEnabled spiegelt den echten Ladezustand.
         try {
             var modData = new System.Collections.Generic.Dictionary<string, object> {
@@ -98,8 +82,7 @@ public class HostFixPlugin : BasePlugin
             return;
         }
 
-        if (!ResolveTORTypes())
-        {
+        if (!ResolveTORTypes()) {
             Logger.LogError("Failed to resolve TOR types — plugin disabled.");
             return;
         }
@@ -142,26 +125,19 @@ public class HostFixPlugin : BasePlugin
         Logger.LogInfo($"{PluginName} v{PluginVersion} loaded — all patches applied.");
     }
 
-    /// <summary>
-    /// Locate TOR types and fields via reflection.
-    /// TOR is a managed BepInEx plugin, so standard reflection works on its types.
-    /// </summary>
-    private bool ResolveTORTypes()
-    {
-        try
-        {
+    /// <summary>Locate TOR types and fields via reflection.</summary>
+    private bool ResolveTORTypes() {
+        try {
             TORAssembly = AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(a => a.GetName().Name == "TheOtherRoles");
 
-            if (TORAssembly == null)
-            {
+            if (TORAssembly == null) {
                 Logger.LogError("TheOtherRoles assembly not found.");
                 return false;
             }
 
             var roleDraftType = TORAssembly.GetType("TheOtherRoles.Modules.RoleDraft");
-            if (roleDraftType == null)
-            {
+            if (roleDraftType == null) {
                 Logger.LogError("RoleDraft type not found.");
                 return false;
             }
@@ -171,40 +147,28 @@ public class HostFixPlugin : BasePlugin
             RoleDraftPickOrderField = roleDraftType.GetField("pickOrder",
                 BindingFlags.Public | BindingFlags.Static);
 
-            if (RoleDraftIsRunningField == null)
-            {
+            if (RoleDraftIsRunningField == null) {
                 Logger.LogError("RoleDraft.isRunning field not found.");
                 return false;
             }
 
             Logger.LogInfo("TOR types resolved successfully.");
             return true;
-        }
-        catch (Exception ex)
-        {
+        } catch (Exception ex) {
             Logger.LogError($"Error resolving TOR types: {ex}");
             return false;
         }
     }
 
-    // ========================================================================
-    // Fix 1: Reset isRunning in resetVariables()
-    //
-    // RPCProcedure.resetVariables() is a managed method in TOR's assembly.
-    // We add a Postfix that forces isRunning = false.
-    // This is the most important fix: it breaks the cross-round persistence.
-    // ========================================================================
+    // Fix 1: postfix on RPCProcedure.resetVariables forces isRunning = false (breaks the cross-round persistence).
 
-    private void PatchResetVariables(Harmony harmony)
-    {
-        try
-        {
+    private void PatchResetVariables(Harmony harmony) {
+        try {
             var rpcProcedureType = TORAssembly.GetType("TheOtherRoles.RPCProcedure");
             var resetMethod = rpcProcedureType?.GetMethod("resetVariables",
                 BindingFlags.Public | BindingFlags.Static);
 
-            if (resetMethod == null)
-            {
+            if (resetMethod == null) {
                 Logger.LogWarning("RPCProcedure.resetVariables not found — skipping patch.");
                 return;
             }
@@ -214,55 +178,35 @@ public class HostFixPlugin : BasePlugin
                     nameof(ResetVariablesPatch.Postfix)));
 
             Logger.LogInfo("Patched resetVariables() — isRunning will be reset each round.");
-        }
-        catch (Exception ex)
-        {
+        } catch (Exception ex) {
             Logger.LogError($"Failed to patch resetVariables: {ex}");
         }
     }
 
-    public static class ResetVariablesPatch
-    {
-        public static void Postfix()
-        {
-            try
-            {
+    public static class ResetVariablesPatch {
+        public static void Postfix() {
+            try {
                 bool was = (bool)RoleDraftIsRunningField.GetValue(null);
                 RoleDraftIsRunningField.SetValue(null, false);
                 if (was)
                     Logger.LogWarning("[Fix1] isRunning was stuck — reset to false.");
-
-            }
-            catch (Exception ex)
-            {
+            } catch (Exception ex) {
                 Logger.LogError($"[Fix1] Error: {ex.Message}");
             }
         }
     }
 
-    // ========================================================================
-    // Fix 2: Wrap host-only role-assignment calls in a Finalizer
-    //
-    // Instead of replacing the methods, we use a Harmony Finalizer.
-    // If the original method throws (e.g. NullRef from disconnected player
-    // or ArgumentOutOfRange from FindIndex == -1), the Finalizer catches it,
-    // logs it, and prevents the exception from propagating up and killing
-    // the RoleDraft coroutine (which would leave isRunning = true forever).
-    //
-    // Covers: assignRoleTargets, assignGuesserGamemode, assignModifiers
-    // (RoleDraft.cs lines 308-310, all on the host-only path).
-    // ========================================================================
+    // Fix 2: Harmony finalizer on the host-only assignRoleTargets / assignGuesserGamemode / assignModifiers
+    // (RoleDraft.cs 308-310): a throw (NullRef from a leaver, FindIndex == -1) is logged and swallowed instead of
+    // killing the RoleDraft coroutine, which would leave isRunning = true forever.
 
-    private void PatchHostOnlyAssignment(Harmony harmony, string typeName, string methodName)
-    {
-        try
-        {
+    private void PatchHostOnlyAssignment(Harmony harmony, string typeName, string methodName) {
+        try {
             var patchType = TORAssembly.GetType(typeName);
             var method = patchType?.GetMethod(methodName,
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
 
-            if (method == null)
-            {
+            if (method == null) {
                 Logger.LogWarning($"{methodName} not found — skipping patch.");
                 return;
             }
@@ -272,84 +216,54 @@ public class HostFixPlugin : BasePlugin
                     nameof(HostOnlyAssignmentFinalizer.Finalizer)));
 
             Logger.LogInfo($"Patched {methodName}() — exceptions will be caught.");
-        }
-        catch (Exception ex)
-        {
+        } catch (Exception ex) {
             Logger.LogError($"Failed to patch {methodName}: {ex}");
         }
     }
 
-    public static class HostOnlyAssignmentFinalizer
-    {
-        /// <summary>
-        /// Harmony Finalizer: runs after the method, receives any thrown exception.
-        /// Returning null swallows the exception. This prevents a crash from
-        /// killing the RoleDraft coroutine and leaving isRunning stuck.
-        ///
-        /// __originalMethod is injected by Harmony so one finalizer can serve
-        /// all three patched methods while still logging which one threw.
-        /// </summary>
-        public static Exception Finalizer(Exception __exception, MethodBase __originalMethod)
-        {
-            if (__exception != null)
-            {
+    public static class HostOnlyAssignmentFinalizer {
+        /// <summary>Returning null swallows the exception; __originalMethod tells which of the three threw.</summary>
+        public static Exception Finalizer(Exception __exception, MethodBase __originalMethod) {
+            if (__exception != null) {
                 string name = __originalMethod?.Name ?? "unknown";
                 Logger.LogError($"[Fix2] {name} crashed: {__exception.Message}");
                 Logger.LogWarning("[Fix2] Exception swallowed to protect RoleDraft coroutine.");
                 // The host saw nothing of it (audit 2026-10-04): a Lawyer without a target or a half
                 // modifier assignment went unnoticed. A line in the corner notifier says so.
-                try
-                {
+                try {
                     var hud = HudManager.Instance;
                     if (hud != null && hud.Notifier != null)
                         hud.Notifier.AddDisconnectMessage(string.Format(HFLocalization.Tr("hostfix.hud.assignment_failed"), name));
-                }
-                catch { }
+                } catch { }
             }
             return null; // Swallow exception
         }
     }
 
-    // ========================================================================
-    // Fix 3: Safety net — detect stuck isRunning via HudManager.Update
-    //
-    // Uses attribute-based patching (works reliably with IL2CPP).
-    // Monitors RoleDraft.isRunning during active gameplay:
-    //   - If pickOrder is empty but isRunning is true → draft is stuck → reset
-    //   - If pickOrder has entries, remove every disconnected/missing picker in it, not just
-    //     the head → a picker who leaves further down the queue (not the one currently
-    //     picking) would otherwise leave that same stale entry sitting there forever
-    // ========================================================================
+    // Fix 3: attribute patch on HudManager.Update (reliable under IL2CPP). Empty pickOrder with isRunning = true is
+    // reset; every disconnected/missing picker anywhere in pickOrder is removed (not just the head, or a leaver
+    // further down would sit there forever).
 
     [HarmonyPatch(typeof(HudManager), nameof(HudManager.Update))]
-    public static class HudManagerSafetyNet
-    {
+    public static class HudManagerSafetyNet {
         private static float _stuckTimer;
         private static float _disconnectCheckTimer;
         private static bool _loggedReset;
 
-        // AUDIT-2026-08-16: the two RoleDraft fields below are read via reflection every single
-        // frame for the entire round, not just the short draft phase. Throttle the reflection poll
-        // itself to the same 0.2s cadence the file already uses for its cheaper timers, instead of
-        // doing it every Update(). We accumulate the REAL elapsed time since the last poll (not just
-        // one frame's deltaTime) and feed that into _stuckTimer/_disconnectCheckTimer below, so the
-        // 15s/3s thresholds still fire at the same real-world time as before - only the reflection
-        // call itself gets cheaper, visible behavior is unchanged.
+        // AUDIT-2026-08-16: the RoleDraft reflection poll runs all round, so it is throttled to 0.2 s; the real
+        // elapsed time feeds _stuckTimer/_disconnectCheckTimer, so the 15 s/3 s thresholds fire as before.
         private static float _pollTimer;
         private const float PollInterval = 0.2f;
 
         [HarmonyPostfix]
         [HarmonyPriority(Priority.Last)] // Run after TOR's own HudManager patch
-        public static void Postfix()
-        {
-            try
-            {
+        public static void Postfix() {
+            try {
                 if (RoleDraftIsRunningField == null) return;
 
                 // Only check on the host, only during active games
                 if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
-                if (AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Started)
-                {
+                if (AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Started) {
                     _stuckTimer = 0f;
                     _pollTimer = 0f;
                     _loggedReset = false;
@@ -364,29 +278,25 @@ public class HostFixPlugin : BasePlugin
                 _pollTimer = 0f;
 
                 bool isRunning = (bool)RoleDraftIsRunningField.GetValue(null);
-                if (!isRunning)
-                {
+                if (!isRunning) {
                     DraftStallGuard.Reset();
                     _stuckTimer = 0f;
                     _loggedReset = false;
                     return;
                 }
 
-                // isRunning is true during gameplay — is the draft actually still going?
+                // isRunning is true during gameplay - is the draft actually still going?
                 var pickOrder = RoleDraftPickOrderField?.GetValue(null) as List<byte>;
                 if (pickOrder == null) return;
 
-                if (pickOrder.Count == 0)
-                {
+                if (pickOrder.Count == 0) {
                     // Draft should be done (no more picks), but isRunning is still true.
                     // Give a grace period for the post-draft fade + assignment code.
                     _stuckTimer += elapsed;
 
-                    if (_stuckTimer > 15f)
-                    {
+                    if (_stuckTimer > 15f) {
                         RoleDraftIsRunningField.SetValue(null, false);
-                        if (!_loggedReset)
-                        {
+                        if (!_loggedReset) {
                             Logger.LogWarning(
                                 $"[Fix3] Safety net: isRunning stuck for {_stuckTimer:F0}s " +
                                 "with empty pickOrder — forced reset.");
@@ -394,51 +304,41 @@ public class HostFixPlugin : BasePlugin
                         }
                         _stuckTimer = 0f;
                     }
-                }
-                else
-                {
-                    // Draft has picks remaining — check for disconnected current picker
+                } else {
+                    // Draft has picks remaining - check for disconnected current picker
                     _stuckTimer = 0f;
                     // Connected picker whose pick never arrives (20.11.2026): host picks a stand-in role.
                     DraftStallGuard.Check(pickOrder, elapsed);
                     _disconnectCheckTimer += elapsed;
-                    if (_disconnectCheckTimer >= 3f)
-                    {
+                    if (_disconnectCheckTimer >= 3f) {
                         _disconnectCheckTimer = 0f;
                         RemoveDisconnectedPicker(pickOrder);
                     }
                 }
-            }
-            catch
-            {
+            } catch {
                 // Never let the safety net crash the game
             }
         }
 
-        private static void RemoveDisconnectedPicker(List<byte> pickOrder)
-        {
+        private static void RemoveDisconnectedPicker(List<byte> pickOrder) {
             if (pickOrder.Count == 0) return;
             bool removed = false;
 
             // Every position, not just the head: a picker who disconnects further down the
             // queue leaves the same stale id sitting there forever if only pickOrder[0] is ever
             // checked. Walk backwards so RemoveAt doesn't shift not-yet-checked indices under us.
-            for (int i = pickOrder.Count - 1; i >= 0; i--)
-            {
+            for (int i = pickOrder.Count - 1; i >= 0; i--) {
                 byte pickerId = pickOrder[i];
                 PlayerControl picker = null;
 
-                foreach (var pc in PlayerControl.AllPlayerControls)
-                {
-                    if (pc != null && pc.PlayerId == pickerId)
-                    {
+                foreach (var pc in PlayerControl.AllPlayerControls) {
+                    if (pc != null && pc.PlayerId == pickerId) {
                         picker = pc;
                         break;
                     }
                 }
 
-                if (picker == null || picker.Data == null || picker.Data.Disconnected)
-                {
+                if (picker == null || picker.Data == null || picker.Data.Disconnected) {
                     pickOrder.RemoveAt(i);
                     removed = true;
                     Logger.LogWarning(
@@ -446,29 +346,22 @@ public class HostFixPlugin : BasePlugin
                 }
             }
 
-            // The list above is only the HOST's copy. Every client walks its own pickOrder, which TOR
-            // only replaces through its DraftModePickOrder RPC; without a resend the clients waited for
-            // the stale id forever, or stayed on the black draft screen after the host finished (Opus
-            // audit 2026-10-02). Resend the cleaned order exactly the way TOR sends it.
+            // Only the HOST's copy changed; clients replace pickOrder only via TOR's DraftModePickOrder RPC, so without
+            // a resend they waited for the stale id or sat on the black draft screen (audit 2026-10-02).
             if (removed) BroadcastPickOrder(pickOrder);
         }
 
         private static byte pickOrderRpc = 255;
         private static bool pickOrderRpcResolved;
 
-        // TOR's receivePickOrder swaps only the list; the pick timer kept running, so the next picker
-        // inherited the time the leaver had used and at timer >= maxTimer got a random role at once
-        // (audit 2026-10-04). The host resets its own timer, and asks every client with UTS to do the
-        // same: [240 UTSRpc channel][237 DraftTimerReset]. HostFix has no code on the clients itself.
+        // receivePickOrder swaps only the list; the pick timer kept running, so the next picker inherited the leaver's
+        // time (audit 2026-10-04). Reset the host's timer and ask UTS clients: [240 UTSRpc][237 DraftTimerReset].
         private static FieldInfo draftTimerField;
         private static bool draftTimerResolved;
 
-        private static void ResetPickTimer()
-        {
-            try
-            {
-                if (!draftTimerResolved)
-                {
+        private static void ResetPickTimer() {
+            try {
+                if (!draftTimerResolved) {
                     draftTimerResolved = true;
                     var t = AccessTools.TypeByName("TheOtherRoles.Modules.RoleDraft");
                     draftTimerField = t != null ? AccessTools.Field(t, "timer") : null;
@@ -477,19 +370,14 @@ public class HostFixPlugin : BasePlugin
                 var writer = AmongUsClient.Instance.StartRpcImmediately(PlayerControl.LocalPlayer.NetId, 240, SendOption.Reliable, -1);
                 writer.Write((byte)237);
                 AmongUsClient.Instance.FinishRpcImmediately(writer);
-            }
-            catch (Exception e)
-            {
+            } catch (Exception e) {
                 Logger.LogWarning($"[Fix3] pick timer reset failed: {e.Message}");
             }
         }
 
-        private static void BroadcastPickOrder(List<byte> pickOrder)
-        {
-            try
-            {
-                if (!pickOrderRpcResolved)
-                {
+        private static void BroadcastPickOrder(List<byte> pickOrder) {
+            try {
+                if (!pickOrderRpcResolved) {
                     pickOrderRpcResolved = true;
                     var enumType = AccessTools.TypeByName("TheOtherRoles.CustomRPC");
                     if (enumType != null && Enum.IsDefined(enumType, "DraftModePickOrder"))
@@ -503,56 +391,40 @@ public class HostFixPlugin : BasePlugin
                 AmongUsClient.Instance.FinishRpcImmediately(writer);
                 Logger.LogInfo($"[Fix3] cleaned pick order sent to every client ({pickOrder.Count} left).");
                 ResetPickTimer();
-            }
-            catch (Exception e)
-            {
+            } catch (Exception e) {
                 Logger.LogError($"[Fix3] pick order resend failed: {e}");
             }
         }
     }
 
-    // ========================================================================
     // Version display: show "Host Fix vX.Y.Z" in the top-corner PingTracker,
     // but ONLY for the host (this plugin only needs to run on the host, so the
     // version line is just for the host to confirm it's loaded).
-    // ========================================================================
 
     [HarmonyPatch(typeof(PingTracker), nameof(PingTracker.Update))]
-    public static class VersionDisplayPatch
-    {
+    public static class VersionDisplayPatch {
         private static string cachedLine;
         private static string cachedTemplate;
         private static bool cachedShowTest;
 
         [HarmonyPriority(Priority.Low)]  // run after TOR's own PingTracker postfix
-        public static void Postfix(PingTracker __instance)
-        {
+        public static void Postfix(PingTracker __instance) {
             if (ReferenceEquals(__instance, null) || ReferenceEquals(__instance.text, null) || __instance.text.m_CachedPtr == System.IntPtr.Zero) return;   // no Unity ==: it boxes a bool per call (il2cpp heap), every frame in every mod
-            // Host-only: this plugin only needs to run on the host, so the version line is just
-            // for the host to confirm it's loaded — keep this guard, it predates the collective.
-            // Not (or no longer) host: take the line out of the shared block as well, it stayed there
-            // after joining someone else's lobby (audit 2026-10-04).
+            // Host only; when not (or no longer) host, drop the line from the shared block too (audit 2026-10-04).
             if (ReferenceEquals(AmongUsClient.Instance, null) || !AmongUsClient.Instance.AmHost) { UnknownsCollective.Withdraw(PluginGuid); return; }
 
             string text = __instance.text.text;
             if (string.IsNullOrEmpty(text)) return;
 
-            // PERF: the line only changes at a language switch or when the test-version toggle
-            // flips. The previous build re-formatted it every frame (Version.ToString + a
-            // string.Format) just to compare the result against the cache. The translated
-            // TEMPLATE is a stable dictionary instance until the tables reload, so a reference
-            // compare on it (plus the toggle) is the whole change detector, and it stays
-            // self-healing without a LanguageApplied subscription.
+            // PERF: the line only changes with the language tables (stable dictionary instance, reference compare)
+            // or the test-version toggle, so no per-frame formatting.
             string template = HFLocalization.Tr("hostfix.hud.credit_line");
             bool showTest = VersionDisplay.ShowTestVersions();
-            if (cachedLine == null || !ReferenceEquals(template, cachedTemplate) || showTest != cachedShowTest)
-            {
+            if (cachedLine == null || !ReferenceEquals(template, cachedTemplate) || showTest != cachedShowTest) {
                 cachedTemplate = template;
                 cachedShowTest = showTest;
-                // The localized string still carries this mod's own old <link> wrapper (its click
-                // used to toggle the credit line by itself); UnknownsCollective.Render() now
-                // supplies its own wrapper and click handling, so strip the old one here rather
-                // than touching every locale file's hostfix.hud.credit_line entry.
+                // The locale strings still carry the old own <link> wrapper; UnknownsCollective.Render supplies its
+                // own now, so strip it here instead of editing every hostfix.hud.credit_line entry.
                 string rawLine = HFLocalization.Tr("hostfix.hud.credit_line", VersionDisplay.Format(Version));
                 const string linkOpen = "<link=\"hostFixCredits\">";
                 const string linkClose = "</link>";
@@ -565,11 +437,8 @@ public class HostFixPlugin : BasePlugin
             UnknownsCollective.Contribute(PluginGuid, cachedLine);
             text = UnknownsCollective.Render(__instance.text, text);
 
-            // PERF: TextMeshPro rebuilds its mesh on EVERY assignment to .text, even when the
-            // string is identical - the setter marks the text dirty without comparing. Six of our
-            // mods write this same field one after another each frame and
-            // UnknownsCollective.Render is idempotent within a frame, so at most the first of
-            // those writes carries a change. See the same guard in the other five plugins.
+            // PERF: TMP rebuilds its mesh on every .text assignment; six mods write this field per frame and
+            // Render is idempotent, so only assign on change (same guard in the other plugins).
             if (!string.Equals(__instance.text.text, text, StringComparison.Ordinal))
                 __instance.text.text = text;
         }

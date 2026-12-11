@@ -1,33 +1,14 @@
-// TOR Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
-// Based on The Other Roles (https://github.com/TheOtherRolesAU/TheOtherRoles), GPL-3.0.
+// TOR Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later, based on The Other Roles (GPL-3.0). See LICENSE.
 
 /*
- * WebConfig - a local, host-only web page for editing EVERY lobby setting from a browser:
- * all mod CustomOptions (TOR's + every loaded mod's, they all live in CustomOption.options)
- * plus the standard Among Us "Vanilla" options.
- *
- * Architecture (the important part):
- *   - An HttpListener bound to 127.0.0.1 ONLY (never the LAN) serves a single self-contained
- *     page (Resources/webconfig.html) + a tiny JSON API. It runs on a background thread.
- *   - Il2Cpp / Unity objects may only be touched on the main thread, so the HTTP thread never
- *     calls into the game directly. Instead every request that needs game state enqueues a Job
- *     and blocks (with a timeout) until the MAIN thread runs it. The pump is a HudManager.Update
- *     postfix (picked up by PatchAll) - i.e. requests only resolve while a lobby/game is live;
- *     with no HudManager the request times out and the page shows "waiting for a lobby".
- *   - HOST GATE: reads are always served (so a non-host sees a read-only view); writes are
- *     refused with 403 unless AmongUsClient.Instance.AmHost. Binding to loopback means the page
- *     is only reachable from the host's own machine.
- *
- * Applying changes:
- *   - Mod options: option.updateSelection(sel) is TOR's canonical setter (clamps, persists to the
- *     preset config, fires onChange, syncs to clients). Its tail unconditionally refreshes the
- *     in-game options menu and can NRE when that menu was never opened this lobby, so we wrap it
- *     and always follow with PacedOptionSync.SendPaced(option) (the full ShareOptionSelections() only
- *     for the preset switch) to guarantee clients receive the change even on the menu-closed path.
- *     Writes are refused outside the lobby.
- *   - Vanilla options: a curated table mirroring the Among Us Normal settings, applied through the
- *     IGameOptions typed setters + LogicOptions.SyncOptions() (the same tail loadVanillaOptions uses).
+ * WebConfig - local, host-only web page for every lobby setting (all CustomOptions plus the vanilla options).
+ *   - HttpListener on 127.0.0.1 ONLY, one page (Resources/webconfig.html) + a small JSON API on a background thread.
+ *   - Il2Cpp/Unity only on the main thread: requests enqueue a Job and block (timeout) until the HudManager.Update
+ *     postfix runs it; without a lobby the page shows "waiting for a lobby".
+ *   - HOST GATE: reads always, writes 403 unless AmHost, and only in the lobby.
+ *   - Mod options: option.updateSelection(sel) (TOR's setter); its tail menu refresh can NRE when the menu was never
+ *     opened, so it is wrapped and followed by PacedOptionSync.SendPaced(option) (full sync only for the preset switch).
+ *   - Vanilla options: a curated table via the IGameOptions setters + LogicOptions.SyncOptions().
  */
 
 using System;
@@ -43,7 +24,6 @@ using AmongUs.GameOptions;
 using HarmonyLib;
 using TheOtherRoles;
 using UnityEngine;
-
 
 namespace HostFixPlugin {
     public static class WebConfig {
@@ -64,9 +44,7 @@ namespace HostFixPlugin {
         }
         private static readonly ConcurrentQueue<Job> queue = new ConcurrentQueue<Job>();
 
-        // ====================================================================
         // Lifecycle
-        // ====================================================================
         public static void Start(int preferredPort) {
             try {
                 if (!HttpListener.IsSupported) {
@@ -156,8 +134,7 @@ namespace HostFixPlugin {
                 catch (Exception e) {
                     job.Result = (500, "text/plain", "error: " + e.Message);
                     HostFixPlugin.Logger?.LogError($"[WebConfig] job failed: {e}");
-                }
-                finally { job.Done.Set(); }
+                } finally { job.Done.Set(); }
             }
         }
 
@@ -168,21 +145,9 @@ namespace HostFixPlugin {
             }
         }
 
-        // ====================================================================
-        // Origin/Host validation (AUDIT-2026-08-23, M-8)
-        // ====================================================================
-        // Binding to loopback alone is not enough: a POST with
-        // Content-Type: application/x-www-form-urlencoded is a CORS "simple request" and never
-        // triggers a preflight, so ANY website the host has open in a browser tab can blindly POST
-        // to this server and rewrite mod/vanilla options (the attacker page cannot read the
-        // response, but the write itself is already the attack). DNS rebinding (an
-        // attacker-controlled domain resolved to 127.0.0.1) additionally defeats the loopback bind
-        // by itself unless the Host header is checked against the port this listener actually runs
-        // on. So: the Host header must match the active port exactly, and on POST a present Origin
-        // header must also point at the same loopback origin (a MISSING Origin stays allowed, e.g.
-        // for curl/test tools - the actual attack signature is a present, foreign Origin, not an
-        // absent one; a same-origin fetch() from our own page always sends a loopback Origin, so
-        // this does not affect the page's own calls).
+        // Origin/Host validation (AUDIT-2026-08-23, M-8): loopback alone does not stop a form POST from any open site
+        // (CORS simple request, no preflight) or DNS rebinding. So the Host header must match the active port, and on
+        // POST a present Origin must be the same loopback origin (a missing one stays allowed for curl/tests).
         private static bool RequestAllowed(HttpListenerContext ctx) {
             if (!IsLoopbackHostHeader(ctx.Request.Headers["Host"])) return false;
 
@@ -205,9 +170,7 @@ namespace HostFixPlugin {
             return uri.Port == activePort;
         }
 
-        // ====================================================================
         // HTTP routing
-        // ====================================================================
         private static void Handle(HttpListenerContext ctx) {
             // Checked before any route branch, so no endpoint can accidentally bypass it.
             if (!RequestAllowed(ctx)) {
@@ -277,9 +240,7 @@ namespace HostFixPlugin {
             return dict;
         }
 
-        // ====================================================================
         // State (main thread): all mod CustomOptions grouped by type + curated vanilla options.
-        // ====================================================================
         private static (int, string, string) BuildState() {
             bool host = AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost;
             var sb = new StringBuilder(16384);
@@ -367,9 +328,7 @@ namespace HostFixPlugin {
             return (200, "application/json; charset=utf-8", sb.ToString());
         }
 
-        // ====================================================================
         // Apply a single change (main thread, host-gated).
-        // ====================================================================
         private static (int, string, string) ApplySet(Dictionary<string, string> form) {
             if (AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost)
                 return (403, "text/plain", "not host");
@@ -390,10 +349,8 @@ namespace HostFixPlugin {
                 // Canonical setter (clamps, persists, fires onChange, refreshes an open menu). Its tail
                 // NRE's when the in-game menu was never opened, so guard it and guarantee the sync below.
                 try { option.updateSelection(sel); } catch (Exception e) {
-                    // The only realistic throw is updateSelection's tail menu-refresh (NRE when the
-                    // in-game options menu was never opened) - which runs AFTER selection/onChange/share,
-                    // so re-invoking onChange here would double-fire it. Just make sure the value + its
-                    // persisted config entry are set; the ShareOptionSelections() below handles the sync.
+                    // The only realistic throw is the tail menu refresh, AFTER selection/onChange/share; do not
+                    // re-fire onChange, just make sure value and config entry are set.
                     HostFixPlugin.Logger?.LogWarning($"[WebConfig] updateSelection({id}) threw (harmless, menu closed): {e.Message}");
                     option.selection = sel;
                     if (option.entry != null) option.entry.Value = sel;
@@ -401,10 +358,8 @@ namespace HostFixPlugin {
                 // Persisted in every path (audit 04.10.: only the exception path wrote the config
                 // entry; updateSelection saves it only with the menu open). Idempotent.
                 try { if (option.entry != null) option.entry.Value = option.selection; } catch { }
-                // Covers the menu-closed path where updateSelection skips the per-option share (optionBehaviour is
-                // null until the menu is built). Only this option, paced and grouped like a preset load, so fast
-                // clicks in the browser do not send all options again each time. The preset switch (id 0) changes
-                // every option, so it keeps the full broadcast.
+                // Covers the menu-closed path where updateSelection skips the share (no optionBehaviour). Only this option,
+                // paced like a preset load; the preset switch (id 0) changes everything and keeps the full broadcast.
                 if (id == 0) { try { CustomOption.ShareOptionSelections(); } catch { } }
                 else { try { PacedOptionSync.SendPaced(new[] { option }); } catch { } }
                 return (200, "text/plain", "ok");
@@ -438,9 +393,7 @@ namespace HostFixPlugin {
             return (400, "text/plain", "bad scope");
         }
 
-        // ====================================================================
         // Curated vanilla option table - mirrors the Among Us Normal settings menu.
-        // ====================================================================
         private sealed class VOpt {
             public string Key, Label, Section, Kind, Suffix;
             public float Min, Max, Step;
@@ -514,9 +467,7 @@ namespace HostFixPlugin {
             };
         }
 
-        // ====================================================================
         // Helpers
-        // ====================================================================
         private static string TypeName(CustomOption.CustomOptionType type) {
             switch (type) {
                 case CustomOption.CustomOptionType.General: return "General";
@@ -571,17 +522,12 @@ namespace HostFixPlugin {
             return sb.ToString();
         }
 
-        // ====================================================================
         // Embedded page
-        // ====================================================================
         private static string pageHtml;
         private static string PageHtml() {
             if (pageHtml != null) return pageHtml;
             try {
-                using var stream = typeof(WebConfig).Assembly
-                    .GetManifestResourceStream("HostFixPlugin.Resources.webconfig.html");
-                using var reader = new StreamReader(stream);
-                pageHtml = reader.ReadToEnd();
+                pageHtml = HFLocalization.ReadResource("webconfig.html") ?? throw new FileNotFoundException("webconfig.html");
             } catch (Exception e) {
                 pageHtml = "<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;background:#111;color:#eee'>"
                          + "<h2>Web config page failed to load</h2><pre>" + e.Message + "</pre>";

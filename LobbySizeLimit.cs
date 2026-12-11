@@ -1,45 +1,24 @@
-// TOR Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
-// Based on The Other Roles (https://github.com/TheOtherRolesAU/TheOtherRoles), GPL-3.0.
+// TOR Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later, based on The Other Roles (GPL-3.0). See LICENSE.
 
 /*
- * LobbySizeLimit (moved here from TOR - Forgotten Fixes on 2026-11-11: host only, joiners need nothing)
- * lets the host raise the lobby size above 15 (up to 25) with TOR's "/size" chat
- * command. EXPERIMENTAL and OFF by default: the option "Maximum Lobby Size (/size)" sits at 15.
- *
- * Where the 15 comes from. TOR's DynamicLobbies forces MaxPlayers = 15 in HostGame ("Force 15
- * Player Lobby on Server") and clamps "/size" to 4..15; our TorLobbyFixes (TOR-M23) mirrors that
- * clamp; the vanilla slider ends at 15 as well. On the community servers (Impostor) the limit is
- * NOT a server rule: Impostor's join check is "_players.Count >= Options.MaxPlayers", and
- * Game.Options is overwritten from the host's synced game options (LogicOptions.DeserializeInto).
- * The SyncSettings RPC itself is ignored by Impostor, so TOR's RpcSyncSettings never reaches the
- * server's limit: the sync that counts is GameManager.LogicOptions.SyncOptions().
- * The Miniduikboot operators confirmed (2026-10-08) that 20 to 25 players are fine on their
- * servers, with reports of trouble only above ~40.
- *
- * What this does (host only, no RPC, no handshake: joiners need nothing):
- *  1) SizeCommandPatch captures "/size N" before TOR's own handler clears the chat field, and after
- *     TOR's handler (which has clamped to 15) applies N up to the option's limit: DynamicLobbies.
- *     LobbyLimit (TOR's own join kick), currentNormalGameOptions.MaxPlayers and a LogicOptions sync.
- *  2) The M23 clamp of TOR - Forgotten Fixes (TorLobbyFixes) uses CurrentMax instead of the literal 15. It reads it
- *     through the AppDomain entry MaxKey, published in CreateOptions (that mod cannot reference this one).
- *  3) WatchPatch re-applies the size when something (the vanilla settings screen) put MaxPlayers
- *     back to a smaller value while TOR's LobbyLimit stayed raised, and logs it.
- *
- * Not touched / not verified without a real session: the vanilla settings screen and the
- * validity check on the options (GameOptionsData.AreInvalid, which TOR also patches), the meeting
- * grid layout with more than 15 players, colour assignment (TOR's CheckColor patch already walks
- * through its extended palette).
+ * LobbySizeLimit (from TOR - Forgotten Fixes since 2026-11-11; host only, joiners need nothing): the host raises the lobby
+ * size above 15 (up to 25) with TOR's "/size". EXPERIMENTAL, option "Maximum Lobby Size (/size)" defaults to 15.
+ * TOR's DynamicLobbies forces 15 and clamps "/size" to 4..15, as do Forgotten Fixes' TOR-M23 and the vanilla slider. On
+ * Impostor servers the limit is Options.MaxPlayers from the host's synced options (LogicOptions.SyncOptions; TOR's
+ * SyncSettings RPC is ignored there). Miniduikboot confirmed 20-25 players fine (2026-10-08), trouble only above ~40.
+ *  1) SizeCommandPatch catches "/size N" before TOR clears the chat and applies N after TOR's clamp: LobbyLimit,
+ *     MaxPlayers, LogicOptions sync.
+ *  2) Forgotten Fixes' M23 clamp reads CurrentMax through the AppDomain entry MaxKey (published in CreateOptions).
+ *  3) WatchPatch re-applies the size when something (vanilla settings screen) lowered MaxPlayers.
+ * Not verified without a real session: vanilla settings screen/AreInvalid, meeting grid above 15, colour assignment.
  */
 
 using System;
-using System.Reflection;
 using HarmonyLib;
 using TheOtherRoles;
 using TheOtherRoles.Modules;
 using UnityEngine;
 using Types = TheOtherRoles.CustomOption.CustomOptionType;
-
 
 namespace HostFixPlugin {
     public static class LobbySizeLimit {
@@ -96,11 +75,8 @@ namespace HostFixPlugin {
 
         // ---- "/size N" above 15 -------------------------------------------------------------
 
-        // Hooked on the game's own ChatController.SendChat (an Il2Cpp method) and NOT on TOR's managed
-        // DynamicLobbies.SendChatPatch.Prefix: a detour on a managed TOR method can silently die under
-        // .NET tiered compilation (see DetourWatchdog / project notes), and that is exactly what happened
-        // in the first playtest (the option showed 25, TOR answered "changed to 15", ours never ran).
-        // TOR's own prefix on SendChat still runs and clamps to 15 as before.
+        // Hooked on the Il2Cpp ChatController.SendChat, NOT TOR's managed DynamicLobbies.SendChatPatch.Prefix: a detour
+        // on a managed TOR method can die under tiered compilation (DetourWatchdog), which happened in the first playtest.
         [HarmonyPatch(typeof(ChatController), nameof(ChatController.SendChat))]
         private static class SizeCommandPatch {
             // First: TOR's handler clears freeChatField, so the text has to be read before it runs.
@@ -154,12 +130,9 @@ namespace HostFixPlugin {
                 $"MaxPlayers now {opts.MaxPlayers}, clients {AmongUsClient.Instance.allClients.Count}.");
         }
 
-        // ---- the create-game screen after a raised size ---------------------------------------
-        // A size above 15 stays in the saved host options. Vanilla's CreateOptionsPicker.Refresh looks the impostor limit
-        // up in a table indexed by MaxPlayers (GameAssembly 4.7.0: bounds check right after GetTargetOptions), so 16..25
-        // threw IndexOutOfRangeException on every menu build and the rest of Refresh (impostor, player count, language
-        // and map buttons) never ran. The screen only offers 4..15 and TOR forces 15 when hosting anyway, so the menu
-        // copy is put back to 15; "/size" raises it again in the lobby.
+        // A size above 15 stays in the saved host options, and CreateOptionsPicker.Refresh indexes an impostor-limit
+        // table by MaxPlayers (GameAssembly 4.7.0), so 16..25 threw and the rest of Refresh never ran. The menu copy
+        // goes back to 15 (TOR forces 15 when hosting anyway); "/size" raises it again in the lobby.
         [HarmonyPatch(typeof(CreateOptionsPicker), nameof(CreateOptionsPicker.Refresh))]
         private static class CreateMenuClampPatch {
             public static void Prefix(CreateOptionsPicker __instance) {
