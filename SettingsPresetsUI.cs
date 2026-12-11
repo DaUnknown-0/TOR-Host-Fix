@@ -1,21 +1,11 @@
-// TOR Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
+// TOR Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later. See LICENSE.
 
 /*
- * SettingsPresetsUI - the host's panel for SettingsPresets, entry "Presets" in the lobby menu (host only).
- *
- * Top: a name field (the keyboard types into it while the panel is open; Enter saves, Ctrl+V pastes) and SAVE.
- * Below: every saved preset, newest first, eight per page: name, when it was saved, how many options it holds and
- * how many of them differ from the settings right now ("matches" when none does), with LOAD, UPDATE (put the current
- * settings into it), RENAME (the name field takes its name, Enter renames) and DELETE. UPDATE and DELETE ask once
- * more on the same button. A line at the bottom tells what the last action did.
- * PLAYERS (the small button showing the range) sets the lobby sizes a preset is meant for: with "10-15" typed into the
- * name field it takes that range, otherwise each press steps to the next fixed range and at the end back to none.
- * While the panel is closed this component also watches the lobby size and suggests the fitting preset to the host.
- *
- * The player does not walk while the panel is open (the keyboard belongs to the name field). VanillaUI look like
- * every other lobby panel; the game's collider buttons underneath are switched off while it is open (as in the
- * music panel).
+ * SettingsPresetsUI - host panel for SettingsPresets (lobby menu "Presets"). Name field (keyboard while open, Enter
+ * saves, Ctrl+V pastes) and SAVE; presets newest first, eight per page, with age, option count and differences, and
+ * LOAD, UPDATE, RENAME, DELETE (UPDATE/DELETE confirm on the same button). PLAYERS sets the lobby size range ("10-15"
+ * typed in the field, else steps through fixed ranges). While closed it suggests the fitting preset. The player does
+ * not walk while open; the game's collider buttons underneath are off.
  */
 
 using System;
@@ -24,15 +14,11 @@ using System.Linq;
 using HarmonyLib;
 using UnityEngine;
 
-
 namespace HostFixPlugin {
-
     public class SettingsPresetsUI : MonoBehaviour {
         public static SettingsPresetsUI Instance { get; private set; }
 
         public SettingsPresetsUI(IntPtr ptr) : base(ptr) { }
-
-        internal static bool DiagActive;
 
         private GameObject root;
         private TMPro.TextMeshProUGUI fieldText;
@@ -73,7 +59,7 @@ namespace HostFixPlugin {
             if (HandleKeys()) return;
             if (Time.realtimeSinceStartup < nextPoll) return;
             nextPoll = Time.realtimeSinceStartup + 0.5f;
-            if (!DiagActive && !ShouldShow()) Close();
+            if (!ShouldShow()) Close();
             else UpdateField();
         }
 
@@ -210,10 +196,8 @@ namespace HostFixPlugin {
 
         private void SetStatus(string s, Color c) { status = s; statusColor = c; Rebuild(); }
 
-        // ---- the preset for this lobby size ----
-        // The size has to hold for a while first: during the join wave it changes every few seconds, and a hint per
-        // newcomer would be noise. One hint per fitting preset; it comes again only after another preset (or none)
-        // was the fitting one in between.
+        // The size has to hold for a while (join waves change it every few seconds); one hint per fitting preset,
+        // again only after another (or none) fitted in between.
         private const float StableSeconds = 15f;
         private static float nextSuggestPoll, countSince;
         private static int seenCount = -1;
@@ -335,9 +319,7 @@ namespace HostFixPlugin {
             Rebuild();
         }
 
-        // ====================================================================
         // Panel
-        // ====================================================================
         [HideFromIl2Cpp]
         private void Build() {
             try {

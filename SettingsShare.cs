@@ -1,31 +1,13 @@
-// TOR Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
-// Based on The Other Roles (https://github.com/TheOtherRolesAU/TheOtherRoles), GPL-3.0.
+// TOR Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later, based on The Other Roles (GPL-3.0). See LICENSE.
 
 /*
- * SettingsShare - rounds out TOR's built-in settings copy/paste (the Copy/Paste icons in the TOR
- * settings menu) into a full export/import for the host.
- *
- * What TOR already does: copyToClipboard() puts "<version>!<base64 custom options>!<base64 vanilla
- * options>" into the clipboard - that string covers EVERY CustomOption (TOR's AND every loaded
- * mod's, they all live in CustomOption.options) plus the Among-Us-native GameOptions.
- * pasteFromClipboard() applies it with per-option fallback: unknown option ids (a mod that isn't
- * loaded / an option that no longer exists) are logged and skipped; options missing from the
- * string keep their current value.
- *
- * What this module adds:
- *   1. FRESHNESS - TOR's export uses the vanillaSettings snapshot, which is only refreshed on
- *      preset switches. A Prefix on copyToClipboard re-snapshots the CURRENT native settings, so
- *      the exported string always matches what the host sees in the menu right now.
- *   2. FILE EXPORT - a Postfix additionally saves every export to
- *      BepInEx/config/TOR-SettingsExports/ (timestamped .txt), silently. The clipboard string
- *      itself stays the primary share channel (paste it to friends), the files feed the picker.
- *   3. IMPORT PICKER - a third button next to TOR's Copy/Paste icons opens an in-game file picker
- *      that lists the saved exports (newest first, with date/time); clicking one imports it
- *      through TOR's own paste logic (including all its fallbacks). No path juggling needed.
- *   4. PASTE DIALOG - the picker's top row opens a password-gate-style input box (same key handling
- *      as LobbyPasswordGate): Ctrl+V pastes the settings string, typing/backspace edits it, Enter
- *      imports, Escape closes. Both import paths (file OR string) are always available.
+ * SettingsShare - completes TOR's settings copy/paste. TOR's string "<version>!<base64 custom>!<base64 vanilla>" covers
+ * every CustomOption plus the vanilla options; paste skips unknown ids and keeps missing ones. Added here:
+ *   1. FRESHNESS: a copyToClipboard prefix re-snapshots the current vanilla settings (TOR only does on preset switch).
+ *   2. FILE EXPORT: a postfix saves each export to BepInEx/config/TOR-SettingsExports/ (timestamped .txt).
+ *   3. IMPORT PICKER: a third button next to TOR's Copy/Paste lists the exports newest first; a click imports through
+ *      TOR's own paste logic.
+ *   4. PASTE DIALOG: the picker's top row opens an input box (Ctrl+V, typing, Enter imports, Escape closes).
  */
 
 using System;
@@ -37,7 +19,6 @@ using HarmonyLib;
 using UnityEngine;
 using TheOtherRoles;
 using TMPro;
-
 
 namespace HostFixPlugin {
     public static class SettingsShare {
@@ -52,9 +33,7 @@ namespace HostFixPlugin {
             } catch { }
         }
 
-        // ====================================================================
         // Export: freshness prefix + silent file save.
-        // ====================================================================
         [HarmonyPatch(typeof(CustomOption), nameof(CustomOption.copyToClipboard))]
         static class CopyPatch {
             public static void Prefix() {
@@ -99,11 +78,9 @@ namespace HostFixPlugin {
             }
         }
 
-        // ====================================================================
         // Import picker: third button next to TOR's Copy/Paste in the settings menu.
         // TOR creates its two buttons in a GameSettingMenu.Start postfix (holder object
         // "copyPasteButtonParent"); this runs after it (Priority.Low) and clones one more.
-        // ====================================================================
         private static GameObject picker;   // open picker panel (lives inside the settings menu)
 
         [HarmonyPatch(typeof(GameSettingMenu), nameof(GameSettingMenu.Start))]
@@ -178,10 +155,8 @@ namespace HostFixPlugin {
             return fitCam;
         }
 
-        // Centre the panel on the ACTUALLY visible screen area of the rendering camera and scale it
-        // screen-relative (design proportion: "panel on a 6-unit-tall screen", clamped to the
-        // visible width). World scale is targeted (divided by the parent's lossyScale) in case the
-        // menu hierarchy is scaled. Re-applied every frame from the HudManager.Update patch below.
+        // Centre on the visible area of the rendering camera, scaled screen-relative ("panel on a 6-unit-tall screen",
+        // clamped to the width, divided by the parent's lossyScale); re-applied every frame from HudManager.Update.
         private static void CameraFit(GameObject go, float designW) {
             if (go == null) return;
             var cam = FitCamera(go.layer);
@@ -234,10 +209,8 @@ namespace HostFixPlugin {
             tmp.gameObject.layer = parent.gameObject.layer;
             tmp.transform.localScale = Vector3.one;
             tmp.transform.localPosition = Vector3.zero;
-            // The clone inherits the kill button's RectTransform; TMP aligns text INSIDE that rect,
-            // so Left/Right-aligned labels land half a rect away from the intended anchor. Collapse
-            // the rect to a point: the transform position becomes the exact alignment anchor
-            // (Left = text starts there, Center = centred there, Right = text ends there).
+            // The clone inherits the kill button's RectTransform and TMP aligns INSIDE it; collapse the rect to a point
+            // so the position is the exact alignment anchor.
             var rt = tmp.rectTransform;
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = Vector2.zero;
@@ -399,11 +372,9 @@ namespace HostFixPlugin {
             }
         }
 
-        // ====================================================================
         // Paste dialog: password-gate-style string input (Ctrl+V / type / Backspace, Enter = import,
         // Escape = close). Driven by the HudManager.Update postfix below - same key-buffer approach
         // as LobbyPasswordGate, just for a visible (truncated) settings string instead of a mask.
-        // ====================================================================
         private static GameObject pasteDialog;
         private static string pasteBuffer = "";
         private static TextMeshPro pasteDisplay;

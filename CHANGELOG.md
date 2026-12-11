@@ -1,5 +1,23 @@
 # Changelog: TOR - Host Tools (formerly TOR - Hostfix)
 
+## 1.1.3 (2026-12-11)
+
+Full release. Brings the settings sync on start from test version 1.1.2.1 (see below) to everyone and ships a much
+smaller build. No feature was removed.
+
+### Smaller download
+- **The DLL shrinks from 658 KB to 308 KB.** The 26 language tables and the web config page are packed into one
+  Brotli resource at build time (`HfPackResources` in the csproj) and read through `HFLocalization.ReadResource`.
+  The tables share their keys, so one stream packs far better than one resource per file. The source files in
+  `Resources/` are unchanged.
+- Plugin GUID, config sections and keys, RPC ids, localization keys, override files and Harmony targets are unchanged.
+- Dead code removed: a debug switch in the settings presets window that was never set, an unused field in the
+  statistics, unused usings. Comments and formatting were tightened (same compiled code).
+- Building no longer copies the DLL into the game folder on its own; `-p:HostFixDeploy=true` turns the copy on.
+- Test: all 27 packed files compared byte for byte with their sources; the slim build ran in the game next to the
+  other mods on 2026-12-06 with the same log lines as before. Not checked in the game yet: the web config page in
+  the browser and a language switch.
+
 ## 1.1.2.1 (2026-12-05, test version)
 
 ### Settings sync on start

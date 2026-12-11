@@ -1,5 +1,4 @@
-// TOR Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
+// TOR Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later. See LICENSE.
 
 /*
  * ConnectionLightUI - the host's panel for the connection traffic light (lobby menu entry "Connections").
@@ -14,7 +13,6 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace HostFixPlugin {
-
     /// <summary>The host's panel, entry "Connections" in the lobby menu.</summary>
     public class ConnectionLightUI : MonoBehaviour {
         public static ConnectionLightUI Instance { get; private set; }

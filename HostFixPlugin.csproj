@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <TargetFramework>net6.0</TargetFramework>
-        <Version>1.1.2.1</Version>
+        <Version>1.1.3</Version>
         <Description>TOR - Host Tools - host-only fixes and tools for The Other Roles: draft safety nets, settings presets, web settings page, connection lights</Description>
         <Authors>TrackerTeam</Authors>
         <LangVersion>latest</LangVersion>
@@ -12,12 +12,34 @@
         <Platforms>AnyCPU</Platforms>
     </PropertyGroup>
 
-    <!-- Localization tables (HFLocalization): one flat JSON map per language (hostfix.* keys).
-         Explicit LogicalName so the lookup never depends on the root-namespace default. -->
+    <!-- The localization tables (HFLocalization, one flat JSON map per language) and the web config page are packed at
+         build time into ONE Brotli resource (name, length, bytes per file; the tables share their keys, so one stream
+         packs far better than one per file). HFLocalization.ReadResource reads it. -->
+    <UsingTask TaskName="HfPack" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+        <ParameterGroup><Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" /><Out Required="true" /></ParameterGroup>
+        <Task>
+            <Using Namespace="System.IO" /><Using Namespace="System.IO.Compression" />
+            <Code Type="Fragment" Language="cs"><![CDATA[
+Directory.CreateDirectory(Path.GetDirectoryName(Out));
+var ms = new MemoryStream(); var bw = new BinaryWriter(ms);
+bw.Write(Files.Length);
+foreach (var f in Files) { var b = File.ReadAllBytes(f.ItemSpec); bw.Write(f.GetMetadata("Name")); bw.Write(b.Length); bw.Write(b); }
+bw.Flush();
+var t = Type.GetType("System.IO.Compression.BrotliStream, System.IO.Compression.Brotli", true);
+using (var w = File.Create(Out)) using (var z = (Stream)Activator.CreateInstance(t, w, (CompressionLevel)3)) ms.WriteTo(z);
+]]></Code>
+        </Task>
+    </UsingTask>
     <ItemGroup>
-        <EmbeddedResource Include="Resources\Localization\*.json" LogicalName="HostFixPlugin.Resources.Localization.%(Filename)%(Extension)" />
-        <EmbeddedResource Include="Resources\webconfig.html" LogicalName="HostFixPlugin.Resources.webconfig.html" />
+        <HfRes Include="Resources\Localization\*.json" Name="Localization.%(Filename)%(Extension)" />
+        <HfRes Include="Resources\webconfig.html" Name="webconfig.html" />
     </ItemGroup>
+    <Target Name="HfPackResources" BeforeTargets="PrepareResources" Inputs="@(HfRes)" Outputs="$(IntermediateOutputPath)res.br">
+        <HfPack Files="@(HfRes)" Out="$(IntermediateOutputPath)res.br" />
+        <ItemGroup>
+            <EmbeddedResource Include="$(IntermediateOutputPath)res.br" LogicalName="HostFixPlugin.Resources.res.br" WithCulture="false" Type="Non-Resx" />
+        </ItemGroup>
+    </Target>
 
     <ItemGroup>
         <PackageReference Include="AmongUs.GameLibs.Steam" Version="2024.10.29" />
@@ -41,7 +63,7 @@
         </Reference>
     </ItemGroup>
 
-    <Target Name="CopyCustomContent" AfterTargets="AfterBuild" Condition="Exists('$(AmongUsLatest)/BepInEx/plugins/')">
+    <Target Name="CopyCustomContent" AfterTargets="AfterBuild" Condition="'$(HostFixDeploy)' == 'true' And Exists('$(AmongUsLatest)/BepInEx/plugins/')">
         <Message Text="Copying HostFixPlugin to BepInEx plugins" />
         <Copy SourceFiles="$(ProjectDir)\bin\$(Configuration)\net6.0\HostFixPlugin.dll" DestinationFolder="$(AmongUsLatest)/BepInEx/plugins/" />
     </Target>

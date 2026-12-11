@@ -1,37 +1,24 @@
-// TOR Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
-// Based on The Other Roles (https://github.com/TheOtherRolesAU/TheOtherRoles), GPL-3.0.
+// TOR Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later, based on The Other Roles (GPL-3.0). See LICENSE.
 
 /*
- * SettingsPresets - as many named settings presets as the host wants (User 2026-10-20: "presets, easier to set
- * than now, no limits"). A preset holds EVERY mod option (CustomOption.options: TOR's and every loaded mod's) and
- * the Among Us settings; the host saves, loads, renames, overwrites and deletes them in the lobby menu
- * (SettingsPresetsUI).
- *
- * What TOR has, and why this is separate: two preset slots ("Preset 1/2", option id 0) plus five random-map slots,
- * all inside TOR's own config file, and the copy/paste string (SettingsShare). The slots are numbered, unnamed and
- * fixed in number; the string has to be kept somewhere by hand. Here every preset is one file:
- *     BepInEx/config/UTS-Presets/<name>.preset      (UTF-8 text)
+ * SettingsPresets - unlimited named presets (User 2026-10-20). A preset holds EVERY CustomOption (TOR's and every mod's)
+ * plus the Among Us settings; saved, loaded, renamed, overwritten and deleted in the lobby menu (SettingsPresetsUI).
+ * TOR's own two numbered slots and the copy/paste string (SettingsShare) stay. One file per preset:
+ *     BepInEx/config/UTS-Presets/<name>.preset      (UTF-8)
  *         # UTS settings preset
  *         name=<display name>
  *         saved=<yyyy-MM-ddTHH:mm:ss, local time>
  *         tor=<TOR version that saved it>
- *         vanilla=<base64 of the game options, the same bytes TOR's saveVanillaOptions writes>
- *         players=<min>-<max>        optional: the lobby sizes this preset is meant for (see PLAYER COUNT below)
+ *         vanilla=<base64 of the game options, the bytes TOR's saveVanillaOptions writes>
+ *         players=<min>-<max>        optional lobby size range (PLAYER COUNT)
  *         <id>\t<selection>\t<value text>\t<option name>      one line per option
- * The value text lets a preset survive an option whose selection list changed (an option that got a new step):
- * the saved value is looked up first, the index is the fallback. Options a preset does not know (a mod installed
- * later) keep their current value; options of a mod that is missing now are skipped and counted.
- *
- * LOADING (host only, lobby): only the options whose selection really changes are touched: selection, TOR's
- * config entry of the current TOR slot (one file write at the end, not one per option), the open menu's value and
- * the option's onChange. Then just these options go out through PacedOptionSync.SendPaced (200 per packet, 0.15 s
- * apart: the server dropped players at big option bursts, 2026-10-16), the game options through the game's own
- * single SyncOptions. Nothing is sent when nothing changed.
- *
- * PLAYER COUNT (User 2026-11-11): a preset can carry a range of lobby sizes. When the lobby has sat at a size inside
- * that range for a while and the settings differ from the preset, the host gets one chat line and a lobby menu entry
- * that loads it. Nothing is ever loaded on its own: a load changes every player's settings and sends packets.
+ * The value text is looked up first, the index is the fallback. Unknown options keep their value, missing ones are
+ * skipped and counted.
+ * LOADING (host, lobby): only changed options are touched (selection, TOR config entry of the current slot with one
+ * file write, open menu, onChange), then sent via PacedOptionSync.SendPaced (200 per packet, 0.15 s apart: the server
+ * dropped players at big bursts, 2026-10-16) plus one SyncOptions. Nothing is sent when nothing changed.
+ * PLAYER COUNT (User 2026-11-11): when the lobby sat inside a preset's range for a while and the settings differ, the
+ * host gets one chat line and a menu entry that loads it. Nothing loads on its own.
  */
 
 using System;
@@ -44,11 +31,8 @@ using System.Text.RegularExpressions;
 using TheOtherRoles;
 using UnityEngine;
 
-
 namespace HostFixPlugin {
-
     public static class SettingsPresets {
-
         internal static string Folder => Path.Combine(BepInEx.Paths.ConfigPath, "UTS-Presets");
         private const string Ext = ".preset";
         internal const int MaxName = 40;
@@ -81,9 +65,7 @@ namespace HostFixPlugin {
         /// Name of the preset loaded or saved last in this session (the panel marks it).
         internal static string LastName { get; private set; }
 
-        // ====================================================================
         // Files
-        // ====================================================================
         internal static List<Preset> List() {
             var list = new List<Preset>();
             try {
@@ -170,9 +152,7 @@ namespace HostFixPlugin {
             List().Any(p => p != except && (except == null || !SamePath(p.Path, except.Path))
                             && string.Equals(p.Name, CleanName(name), StringComparison.OrdinalIgnoreCase));
 
-        // ====================================================================
         // Snapshot of the current settings
-        // ====================================================================
         private static string Plain(string s) => Regex.Replace(s ?? "", "<[^>]*>", "").Trim();
 
         internal static string ValueText(CustomOption o, int sel) {
@@ -244,9 +224,7 @@ namespace HostFixPlugin {
             } catch (Exception e) { Warn($"rename '{p.Name}' failed: {e.Message}"); return false; }
         }
 
-        // ====================================================================
         // Player count
-        // ====================================================================
         /// The ranges the PLAYERS button steps through (lobbies go up to 25 with the raised size limit).
         internal static readonly (int Min, int Max)[] PlayerBands = { (4, 6), (7, 9), (10, 12), (13, 15), (16, 25) };
 
@@ -297,9 +275,7 @@ namespace HostFixPlugin {
             } catch (Exception e) { Warn("open folder: " + e.Message); }
         }
 
-        // ====================================================================
         // Loading
-        // ====================================================================
         private static int Resolve(CustomOption o, Entry e) {
             int n = o.selections.Length;
             if (e.Value != null) {
@@ -327,9 +303,7 @@ namespace HostFixPlugin {
             return d;
         }
 
-        // ====================================================================
         // For the other host tools (settings log, settings rescue): snapshots outside the preset folder
-        // ====================================================================
         /// <summary>Writes the current settings to any path. Not listed among the presets, not "last used".</summary>
         internal static Preset SaveSnapshot(string path, string name) {
             var p = new Preset { Name = name, Path = path };
@@ -362,7 +336,7 @@ namespace HostFixPlugin {
         internal static bool CanLoad() {
             try {
                 return AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost && GameManager.Instance != null
-                       && (LobbyScreen.Exists || SettingsPresetsUI.DiagActive);
+                       && LobbyScreen.Exists;
             } catch { return false; }
         }
 

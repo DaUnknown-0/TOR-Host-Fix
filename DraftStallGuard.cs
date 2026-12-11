@@ -1,18 +1,11 @@
-// TOR - Host Tools - Copyright (C) 2026 DaUnknown-0
-// Licensed under GPL-3.0-or-later. See LICENSE for details.
+// TOR - Host Tools (C) 2026 DaUnknown-0, GPL-3.0-or-later. See LICENSE.
 
 /*
- * DraftStallGuard (20.11.2026, User: "weil die wahl hing").
- *
- * In TOR's role draft only the client of the current picker (pickOrder[0]) sends the pick: by click or, when its own timer runs
- * out, with a random role. Every other client just waits. If that client never sends (its draft coroutine died, the message was
- * lost, the game froze), the whole lobby waits forever. Fix 3 only handles a picker who has DISCONNECTED.
- *
- * Here the host steps in for a picker who is still connected: when the same player has been at the head of pickOrder for longer
- * than "Time For Selection" plus a grace period, the host sends TOR's own DraftModePick RPC for that player (TOR reads the player
- * id from the payload) and applies it locally, exactly like RoleDraft.sendPick. The stand-in role is plain Crewmate, or for an
- * impostor plain Impostor (TOR's own fallback when nothing else is left), else the first impostor role nobody has picked yet.
- * Host only, at most once per stuck head, TOR source unchanged.
+ * DraftStallGuard (20.11.2026, User: "weil die wahl hing"). Only the current picker's client (pickOrder[0]) sends a draft
+ * pick; if it never does (dead coroutine, lost message, freeze) the lobby waits forever. Fix 3 only covers a DISCONNECTED
+ * picker. When the same connected player heads pickOrder longer than "Time For Selection" plus grace, the host sends TOR's
+ * DraftModePick RPC for him and applies it locally like RoleDraft.sendPick: plain Crewmate, for an impostor plain Impostor,
+ * else the first unpicked impostor role. Host only, once per stuck head.
  */
 
 using System;
@@ -20,12 +13,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Hazel;
-using UnityEngine;
 
 namespace HostFixPlugin;
 
-internal static class DraftStallGuard
-{
+internal static class DraftStallGuard {
     private const float GraceSeconds = 6f;
 
     private static byte _head = byte.MaxValue;
@@ -40,8 +31,7 @@ internal static class DraftStallGuard
     internal static void Reset() { _head = byte.MaxValue; _since = 0f; _forced = false; }
 
     /// <summary>Called from the host safety net every poll while the draft runs with picks left.</summary>
-    internal static void Check(List<byte> pickOrder, float elapsed)
-    {
+    internal static void Check(List<byte> pickOrder, float elapsed) {
         if (pickOrder == null || pickOrder.Count == 0) { Reset(); return; }
         byte head = pickOrder[0];
         if (head != _head) { _head = head; _since = 0f; _forced = false; return; }
@@ -58,12 +48,9 @@ internal static class DraftStallGuard
         ForcePick(player);
     }
 
-    private static void ForcePick(PlayerControl player)
-    {
-        try
-        {
-            if (!_resolved)
-            {
+    private static void ForcePick(PlayerControl player) {
+        try {
+            if (!_resolved) {
                 _resolved = true;
                 var draft = HostFixPlugin.TORAssembly?.GetType("TheOtherRoles.Modules.RoleDraft");
                 _receivePick = draft?.GetMethod("receivePick", BindingFlags.Public | BindingFlags.Static);
@@ -76,11 +63,9 @@ internal static class DraftStallGuard
 
             var picked = _alreadyPicked?.GetValue(null) as List<byte> ?? new List<byte>();
             byte role = (byte)TheOtherRoles.RoleId.Crewmate;
-            if (player.Data.Role != null && player.Data.Role.IsImpostor)
-            {
+            if (player.Data.Role != null && player.Data.Role.IsImpostor) {
                 role = (byte)TheOtherRoles.RoleId.Impostor;
-                if (picked.Contains(role))
-                {
+                if (picked.Contains(role)) {
                     var free = TheOtherRoles.RoleInfo.allRoleInfos.FirstOrDefault(r => r != null && r.isImpostor && !r.isModifier
                         && r.roleId != TheOtherRoles.RoleId.Impostor && !picked.Contains((byte)r.roleId));
                     if (free != null) role = (byte)free.roleId;
@@ -96,9 +81,7 @@ internal static class DraftStallGuard
 
             HostFixPlugin.Logger.LogWarning($"[DraftStallGuard] {player.Data.PlayerName} (id {player.PlayerId}) did not pick for "
                 + $"{_since:F0}s - host picked role {(TheOtherRoles.RoleId)role} for them so the draft can go on.");
-        }
-        catch (Exception ex)
-        {
+        } catch (Exception ex) {
             HostFixPlugin.Logger.LogWarning($"[DraftStallGuard] stand-in pick failed: {ex.Message}");
         }
     }
