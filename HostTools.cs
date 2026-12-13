@@ -61,7 +61,7 @@ internal static class HostTools {
         foreach (var t in new[] {
                      typeof(SettingsPresets), typeof(SettingsPresetsUI), typeof(SettingsShare), typeof(WebConfig), typeof(LobbySizeLimit),
                      typeof(ConnectionLightUI), typeof(StartCheck), typeof(SettingsLog), typeof(EveningPlan),
-                     typeof(HostNotes), typeof(SettingsRescue), typeof(LobbyGuard), typeof(StartResync), typeof(HostToolsUI),
+                     typeof(HostNotes), typeof(SettingsRescue), typeof(LobbyGuard), typeof(StartResync), typeof(OptionGroups), typeof(HostToolsUI),
                      typeof(GameUI), typeof(ModalGuard), typeof(LobbyPanelGuard), typeof(HostRoundRecorder), typeof(HostMenuUI),
                  })
             PatchTree(harmony, t);

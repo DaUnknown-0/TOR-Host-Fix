@@ -8,8 +8,9 @@
  *   with TOR - Forgotten Fixes  its paced queue (grouped by mod)
  *   without                     the same pacing here (TOR's ShareOptionSelections bursts, bursts cost connections)
  * Vanilla options go along (LogicOptions.SyncOptions). Without Forgotten Fixes option 0 (preset index) is left out, a
- * guest would briefly load his own preset. Not repairable: TOR's receiver drops the rest of a packet at the first
- * option a guest's mods do not know.
+ * guest would briefly load his own preset. TOR's receiver drops the rest of a packet at the first option a guest's
+ * mods do not know: the own pacing therefore sends TOR's options first and never mixes two mods in one packet
+ * (OptionGroups), so a missing mod only costs its own options.
  */
 
 using System;
@@ -124,7 +125,8 @@ internal static class StartResync {
         }
         float now = Time.realtimeSinceStartup;
         if (queue != null && queueGame == AmongUsClient.Instance.GameId && now - nextChunk < 1f) return;   // still sending
-        queue = CustomOption.options.Where(o => o != null && o.id != 0).ToList();
+        OptionGroups.RepairRanges(CustomOption.options);
+        queue = OptionGroups.Ordered(CustomOption.options);
         if (queue.Count == 0) { queue = null; return; }
         queueGame = AmongUsClient.Instance.GameId;
         sentOptions = sentPackets = 0;
@@ -141,9 +143,10 @@ internal static class StartResync {
     private static uint Selection(CustomOption o) => (uint)Math.Max(0, o.selection);
 
     private static void SendChunk() {
-        int amount = 0, bytes = 1;
+        int amount = 0, bytes = 1, group = OptionGroups.GroupOf(queue[0]);
         while (amount < queue.Count && amount < ChunkSize) {
             var o = queue[amount];
+            if (amount > 0 && OptionGroups.GroupOf(o) != group) break;     // one mod per packet
             int size = PackedSize((uint)o.id) + PackedSize(Selection(o));
             if (amount > 0 && bytes + size > ChunkBytes) break;
             bytes += size;
@@ -176,10 +179,13 @@ internal static class StartResync {
                 }
                 if (holdGame == int.MinValue) return;
                 bool counting = __instance.startState == GameStartManager.StartingStates.Countdown;
-                if (!counting || now > holdUntil || AmongUsClient.Instance.GameId != holdGame || (queue == null && !UtsSending())) {
-                    holdGame = int.MinValue;                 // sent, start cancelled or given up
+                if (!counting || now > holdUntil || AmongUsClient.Instance.GameId != holdGame) {
+                    holdGame = int.MinValue;                 // round started, start cancelled or given up
                     return;
                 }
+                // Nothing waiting right now: keep watching for the whole countdown, a player who joins late gets
+                // Forgotten Fixes' join sync, and the round must not start before that is out either.
+                if (queue == null && !UtsSending()) return;
                 // A skipped or short countdown must not start the round before the last packet is out.
                 if (__instance.countDownTimer < HoldAt) __instance.countDownTimer = HoldAt;
             } catch (Exception e) {
