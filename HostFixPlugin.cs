@@ -36,7 +36,7 @@ public class HostFixPlugin : BasePlugin {
     // The public name since 2026-11-11 (before: "TOR - Hostfix"). Guid, DLL name and repository stay: the updater,
     // the mod sync, the Mod Manager and every existing config hang on them.
     public const string PluginName = "TOR - Host Tools";
-    public const string PluginVersion = "1.2.0";
+    public const string PluginVersion = "1.2.0.1";
     public static readonly System.Version Version = System.Version.Parse(PluginVersion);
 
     public static ManualLogSource Logger { get; private set; }
@@ -231,7 +231,7 @@ public class HostFixPlugin : BasePlugin {
                 // The host saw nothing of it (audit 2026-10-04): a Lawyer without a target or a half
                 // modifier assignment went unnoticed. A line in the corner notifier says so.
                 try {
-                    var hud = HudManager.Instance;
+                    var hud = Fast.Hud;
                     if (hud != null && hud.Notifier != null)
                         hud.Notifier.AddDisconnectMessage(string.Format(HFLocalization.Tr("hostfix.hud.assignment_failed"), name));
                 } catch { }
@@ -262,11 +262,15 @@ public class HostFixPlugin : BasePlugin {
                 if (RoleDraftIsRunningField == null) return;
 
                 // Only check on the host, only during active games
-                if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
-                if (AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Started) {
+                if (!Fast.AmHost) return;
+                if (!Fast.GameStarted) {
                     _stuckTimer = 0f;
                     _pollTimer = 0f;
                     _loggedReset = false;
+                    // TOR clears isRunning only when the draft ends normally. After a round that broke off mid-draft the
+                    // same first picker would keep his waiting time and get a forced pick in the next round.
+                    _disconnectCheckTimer = 0f;
+                    DraftStallGuard.Reset();
                     return;
                 }
 
@@ -409,12 +413,15 @@ public class HostFixPlugin : BasePlugin {
 
         [HarmonyPriority(Priority.Low)]  // run after TOR's own PingTracker postfix
         public static void Postfix(PingTracker __instance) {
-            if (ReferenceEquals(__instance, null) || ReferenceEquals(__instance.text, null) || __instance.text.m_CachedPtr == System.IntPtr.Zero) return;   // no Unity ==: it boxes a bool per call (il2cpp heap), every frame in every mod
+            var label = __instance is null ? null : __instance.text;
+            if (!Fast.Alive(label)) return;
             // Host only; when not (or no longer) host, drop the line from the shared block too (audit 2026-10-04).
-            if (ReferenceEquals(AmongUsClient.Instance, null) || !AmongUsClient.Instance.AmHost) { UnknownsCollective.Withdraw(PluginGuid); return; }
+            if (!Fast.AmHost) { UnknownsCollective.Withdraw(PluginGuid); return; }
 
-            string text = __instance.text.text;
+            if (PingMemo.Serve(label)) return;
+            string text = label.text;
             if (string.IsNullOrEmpty(text)) return;
+            string before = text;
 
             // PERF: the line only changes with the language tables (stable dictionary instance, reference compare)
             // or the test-version toggle, so no per-frame formatting.
@@ -435,12 +442,12 @@ public class HostFixPlugin : BasePlugin {
             }
 
             UnknownsCollective.Contribute(PluginGuid, cachedLine);
-            text = UnknownsCollective.Render(__instance.text, text);
+            text = UnknownsCollective.Render(label, text);
 
             // PERF: TMP rebuilds its mesh on every .text assignment; six mods write this field per frame and
             // Render is idempotent, so only assign on change (same guard in the other plugins).
-            if (!string.Equals(__instance.text.text, text, StringComparison.Ordinal))
-                __instance.text.text = text;
+            if (!string.Equals(before, text, StringComparison.Ordinal)) label.text = text;
+            PingMemo.Remember(before, text);
         }
     }
 }

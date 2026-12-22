@@ -60,7 +60,7 @@ internal static class SnitchHostRoom {
                 if (!ready || !Enabled.Value) return;
                 if (AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost || PlayerControl.LocalPlayer == null) return;
                 if (snitchField.GetValue(null) as PlayerControl == null) return;
-                var tracker = HudManager.Instance ? HudManager.Instance.roomTracker : null;
+                var tracker = Fast.Hud?.roomTracker;
                 if (tracker == null) return;
                 pendingRoom = tracker.LastRoom != null ? (byte)tracker.LastRoom.RoomId : byte.MinValue;
                 firstFrame = Time.frameCount + 1;

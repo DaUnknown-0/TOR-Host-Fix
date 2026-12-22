@@ -96,7 +96,7 @@ namespace HostFixPlugin {
             bool open = false;
             for (int i = l.Count - 1; i >= 0; i--) {
                 var go = l[i];
-                if (go == null) { l.RemoveAt(i); continue; }
+                if (!Fast.Alive(go)) { l.RemoveAt(i); continue; }
                 if (except != null && go.Pointer == except.Pointer) continue;
                 try {
                     if (!go.activeInHierarchy) continue;
@@ -140,8 +140,8 @@ namespace HostFixPlugin {
         /// <summary>Per frame (ModalGuardTicker): the local player stands still while a menu is open.</summary>
         internal static void Tick() {
             try {
-                var lp = PlayerControl.LocalPlayer;
-                if (lp == null) { froze = false; return; }
+                var lp = Fast.LocalPlayer.Value;
+                if (!Fast.Alive(lp)) { froze = false; return; }
                 if (ModalRegistry.AnyOpen()) {
                     if (lp.moveable) { lp.moveable = false; froze = true; }
                 } else if (froze) {

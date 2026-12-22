@@ -98,7 +98,7 @@ namespace HostFixPlugin {
                 try {
                     if (portToldThisSession || activePort <= 0) return;
                     if (AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost) return;
-                    var hud = HudManager.Instance;
+                    var hud = Fast.Hud;
                     if (hud == null || hud.Chat == null || PlayerControl.LocalPlayer == null) return;
                     portToldThisSession = true;
                     hud.Chat.AddChat(PlayerControl.LocalPlayer, HFLocalization.Tr("hostfix.webconfig.port_hint", $"http://127.0.0.1:{activePort}/"));

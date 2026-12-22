@@ -51,7 +51,7 @@ namespace HostFixPlugin {
 
         public void Update() {
             WatchForRed();
-            if (root == null) return;
+            if (!Fast.Alive(root)) return;
             if (Input.GetKeyDown(KeyCode.Escape) || !ShouldShow()) { Close(); return; }
             if (Time.realtimeSinceStartup < nextRefresh) return;
             Teardown();
@@ -83,7 +83,7 @@ namespace HostFixPlugin {
                     if (redNow.Contains(r.Name)) continue;
                     if (warnedAt.TryGetValue(r.Name, out long at) && now - at < 180000) continue;
                     warnedAt[r.Name] = now;
-                    var hud = HudManager.Instance;
+                    var hud = Fast.Hud;
                     if (hud != null && hud.Notifier != null)
                         hud.Notifier.AddDisconnectMessage(HFLocalization.Tr("hostfix.connections.warn_red", r.Name.Replace("<", "").Replace(">", ""), Detail(r)));
                     HostFixPlugin.Logger?.LogInfo($"[Connections] {r.Name} turned red: {Detail(r)}");

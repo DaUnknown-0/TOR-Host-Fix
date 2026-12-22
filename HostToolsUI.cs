@@ -74,7 +74,7 @@ public class HostToolsUI : MonoBehaviour {
             try { SettingsRescue.Tick(); EveningPlan.Tick(); HostNotes.Tick(); LobbyGuard.Tick(); }
             catch (Exception e) { HostFixPlugin.Logger.LogWarning($"[HostTools] driver: {e.Message}"); }
         }
-        if (root == null) { Unfreeze(); return; }
+        if (!Fast.Alive(root)) { Unfreeze(); return; }
         if (!ShouldShow()) { Close(); return; }
         Freeze();
         if (confirmKey != null && now > confirmUntil) { confirmKey = null; Rebuild(); return; }

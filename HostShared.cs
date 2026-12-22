@@ -26,7 +26,7 @@ internal static class LobbyScreen {
     internal static bool Exists {
         get {
             try { if (AppDomain.CurrentDomain.GetData("UTS.UIGallery.Active") is bool g && g) return true; } catch { }
-            try { return DestroyableSingleton<GameStartManager>.InstanceExists; }
+            try { return Fast.Alive(DestroyableSingleton<GameStartManager>._instance); }   // what InstanceExists asks
             catch { return false; }
         }
     }

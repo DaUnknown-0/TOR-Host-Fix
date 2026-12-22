@@ -73,8 +73,7 @@ internal static class HostRoundRecorder {
     /// <summary>Per frame (HostToolsUI): round clock, meetings.</summary>
     internal static void Tick() {
         try {
-            var client = AmongUsClient.Instance;
-            bool inRound = client != null && ShipStatus.Instance != null && client.IsGameStarted;
+            bool inRound = Fast.GameStarted && Fast.Ship.Up;
             if (!inRound) { roundSeen = false; return; }   // the clock survives until OnGameEnd (the state flips to Ended first)
             if (!roundSeen) {
                 Reset();
@@ -86,7 +85,7 @@ internal static class HostRoundRecorder {
                 else if (Time.realtimeSinceStartup - roundSeenAt >= IntroFallbackSeconds) StartRound(DateTime.UtcNow);
                 return;
             }
-            bool meeting = MeetingHud.Instance != null || ExileController.Instance != null;
+            bool meeting = Fast.Meeting.Up || Fast.Exile.Up;
             if (meeting && meetingOpen == null) meetingOpen = DateTime.UtcNow;
             else if (!meeting && meetingOpen != null) {
                 meetings.Add(new[] { meetingOpen.Value, DateTime.UtcNow });
