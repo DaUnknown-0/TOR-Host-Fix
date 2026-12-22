@@ -29,14 +29,14 @@ namespace HostFixPlugin {
 
         /// <summary>One static field holding a game object: a raw read, the wrapper is made once per object.</summary>
         internal sealed class Slot<T> where T : UnityEngine.Object {
-            private readonly IntPtr field;
+            private readonly IntPtr slotField;
             private IntPtr last;
             private T wrapper;
 
             internal Slot(string name) : this(Il2CppClassPointerStore<T>.NativeClassPtr, name) { }
-            internal Slot(IntPtr owner, string name) { field = IL2CPP.GetIl2CppField(owner, name); }
+            internal Slot(IntPtr owner, string name) { slotField = IL2CPP.GetIl2CppField(owner, name); }
 
-            internal IntPtr Raw { get { IntPtr p; IL2CPP.il2cpp_field_static_get_value(field, &p); return p; } }
+            internal IntPtr Raw { get { IntPtr p; IL2CPP.il2cpp_field_static_get_value(slotField, &p); return p; } }
             internal bool Up => RawAlive(Raw);
             internal T Value {
                 get {
