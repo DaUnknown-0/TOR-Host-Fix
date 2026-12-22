@@ -40,7 +40,7 @@ namespace HostFixPlugin {
 
         public static bool Blocking() {
             if (Time.unscaledTime - closedAt < Grace) return true;
-            panels.RemoveAll(p => p == null);   // Unity null: destroyed panels drop out
+            panels.RemoveAll(p => !Fast.Alive(p));   // destroyed panels drop out
             return panels.Count > 0;
         }
 
@@ -55,9 +55,9 @@ namespace HostFixPlugin {
             [HarmonyPriority(Priority.Low)]
             public static void Postfix(GameStartManager __instance) {
                 try {
-                    if (__instance == null || __instance.StartButton == null) return;
                     bool block = Blocking();
                     if (!block && !colliderOffByUs) return;
+                    if (__instance == null || __instance.StartButton == null) return;
                     var col = __instance.StartButton.GetComponent<Collider2D>();
                     if (col == null) return;
                     if (col.enabled == block) col.enabled = !block;

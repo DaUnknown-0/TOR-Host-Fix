@@ -53,7 +53,7 @@ namespace HostFixPlugin {
         }
 
         public void Update() {
-            if (root == null) { Unfreeze(); if (blocked.Count > 0) UnblockBackground(); SuggestTick(); return; }
+            if (!Fast.Alive(root)) { Unfreeze(); if (blocked.Count > 0) UnblockBackground(); SuggestTick(); return; }
             Freeze();
             if (confirmKey != null && Time.realtimeSinceStartup > confirmUntil) { confirmKey = null; Rebuild(); return; }
             if (HandleKeys()) return;
@@ -231,7 +231,7 @@ namespace HostFixPlugin {
                 int d = SettingsPresets.Differences(fit);
                 if (d <= 0) { offered = null; return; }      // the settings already are that preset
                 offered = fit; offeredFor = n;
-                var hud = HudManager.Instance;
+                var hud = Fast.Hud;
                 if (hud != null && hud.Chat != null && PlayerControl.LocalPlayer != null)
                     hud.Chat.AddChat(PlayerControl.LocalPlayer, HFLocalization.Tr("hostfix.presets.suggest_chat", n, fit.Name, d));
                 HostFixPlugin.Logger?.LogInfo($"[Presets] {n} players: '{fit.Name}' ({fit.MinPlayers}-{fit.MaxPlayers}) suggested, {d} option(s) differ");
@@ -248,7 +248,7 @@ namespace HostFixPlugin {
                 string s = r.Error != null ? HFLocalization.Tr("hostfix.presets.load_failed", r.Error)
                     : r.Changed == 0 ? HFLocalization.Tr("hostfix.presets.loaded_same", p.Name)
                     : HFLocalization.Tr("hostfix.presets.loaded", p.Name, r.Changed, r.Packets);
-                var hud = HudManager.Instance;
+                var hud = Fast.Hud;
                 if (hud != null && hud.Chat != null && PlayerControl.LocalPlayer != null) hud.Chat.AddChat(PlayerControl.LocalPlayer, s);
             } catch (Exception e) { HostFixPlugin.Logger?.LogWarning($"[Presets] offered load failed: {e.Message}"); }
         }

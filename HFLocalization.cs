@@ -78,8 +78,9 @@ namespace HostFixPlugin {
         [HarmonyPatch(typeof(HudManager), nameof(HudManager.Update))]
         internal static class PollPatch {
             public static void Postfix() {
-                if (UnityEngine.Time.unscaledTime < nextPoll) return;
-                nextPoll = UnityEngine.Time.unscaledTime + 0.5f;
+                float now = FastTime.unscaledTime;
+                if (now < nextPoll) return;
+                nextPoll = now + 0.5f;
                 CheckForChange();
             }
         }

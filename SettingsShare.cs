@@ -27,7 +27,7 @@ namespace HostFixPlugin {
 
         private static void PostChat(string text) {
             try {
-                var hud = HudManager.Instance;
+                var hud = Fast.Hud;
                 if (hud != null && hud.Chat != null && PlayerControl.LocalPlayer != null)
                     hud.Chat.AddChat(PlayerControl.LocalPlayer, text);
             } catch { }
@@ -203,7 +203,7 @@ namespace HostFixPlugin {
 
         private static TextMeshPro NewText(Transform parent, string text, float fontSize, Color color,
                                            TextAlignmentOptions alignment = TextAlignmentOptions.Left) {
-            var template = HudManager.Instance.KillButton.cooldownTimerText;
+            var template = Fast.Hud.KillButton.cooldownTimerText;
             var tmp = UnityEngine.Object.Instantiate(template, parent);
             tmp.gameObject.SetActive(true);
             tmp.gameObject.layer = parent.gameObject.layer;
@@ -481,8 +481,8 @@ namespace HostFixPlugin {
         static class PasteDialogInputPatch {
             public static void Postfix() {
                 try {
-                    if (picker != null) CameraFit(picker, PickerDesignW);
-                    if (pasteDialog == null) return;
+                    if (Fast.Alive(picker)) CameraFit(picker, PickerDesignW);
+                    if (!Fast.Alive(pasteDialog)) return;
                     CameraFit(pasteDialog, DialogDesignW);
                     if (Input.GetKeyDown(KeyCode.Escape)) { ClosePasteDialog(); return; }
 

@@ -44,7 +44,7 @@ internal static class HostToolsFiles {
     /// <summary>A line in the host's own chat (nobody else sees it).</summary>
     internal static void Chat(string text) {
         try {
-            var hud = HudManager.Instance;
+            var hud = Fast.Hud;
             if (hud != null && hud.Chat != null && PlayerControl.LocalPlayer != null) hud.Chat.AddChat(PlayerControl.LocalPlayer, text);
         } catch { }
     }

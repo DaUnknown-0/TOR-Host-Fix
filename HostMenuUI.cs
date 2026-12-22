@@ -28,14 +28,14 @@ public class HostMenuUI : MonoBehaviour {
             if (!LobbyMenu.UtsMenu && now >= nextHandOver) { nextHandOver = now + 1f; LobbyMenu.HandOver(); }
             HostRoundRecorder.Tick();
 
-            bool lobby = LobbyScreen.Exists && AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost;
+            bool lobby = Fast.AmHost && LobbyScreen.Exists;
             if (!lobby) { lobbySince = -1f; Hide(); return; }
             if (lobbySince < 0f) lobbySince = now;
             // Forgotten Fixes' menu took the entries, or it may still come (3 s after the lobby appeared)
             bool own = !LobbyMenu.UtsMenu && now - lobbySince > 3f && LobbyMenu.Entries.Any(Visible);
             if (!own) { Hide(); return; }
             if (tileRoot == null) BuildTile();
-            if (!tileRoot.activeSelf) tileRoot.SetActive(true);
+            if (!Fast.ActiveSelf(tileRoot)) tileRoot.SetActive(true);
             if (listRoot != null && Input.GetKeyDown(KeyCode.Escape)) CloseList();
         } catch (Exception e) { HostFixPlugin.Logger?.LogWarning($"[HostMenu] {e.Message}"); }
     }
@@ -45,7 +45,7 @@ public class HostMenuUI : MonoBehaviour {
     }
 
     private void Hide() {
-        if (tileRoot != null && tileRoot.activeSelf) tileRoot.SetActive(false);
+        if (Fast.Alive(tileRoot) && Fast.ActiveSelf(tileRoot)) tileRoot.SetActive(false);
         CloseList();
     }
 
