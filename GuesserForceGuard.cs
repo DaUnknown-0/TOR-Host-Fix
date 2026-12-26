@@ -22,8 +22,8 @@ internal static class GuesserForceGuard {
         try {
             var patchType = tor.GetType("TheOtherRoles.Patches.RoleManagerSelectRolesPatch");
             var method = patchType?.GetMethod("assignGuesserGamemodeToPlayers", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
-            jackalField = tor.GetType("TheOtherRoles.TheOtherRoles+Jackal")?.GetField("jackal", BindingFlags.Public | BindingFlags.Static);
-            thiefField = tor.GetType("TheOtherRoles.TheOtherRoles+Thief")?.GetField("thief", BindingFlags.Public | BindingFlags.Static);
+            jackalField = tor.GetType("TheOtherRoles.Jackal")?.GetField("jackal", BindingFlags.Public | BindingFlags.Static);
+            thiefField = tor.GetType("TheOtherRoles.Thief")?.GetField("thief", BindingFlags.Public | BindingFlags.Static);
             if (method == null || jackalField == null || thiefField == null) {
                 HostFixPlugin.Logger.LogWarning("[GuesserForceGuard] TOR members not found - guard skipped.");
                 return;
