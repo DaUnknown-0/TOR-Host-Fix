@@ -43,6 +43,7 @@ namespace HostFixPlugin {
             public volatile bool Cancelled;
         }
         private static readonly ConcurrentQueue<Job> queue = new ConcurrentQueue<Job>();
+        private const int MaxQueueLength = 64;
 
         // Lifecycle
         public static void Start(int preferredPort) {
@@ -69,6 +70,8 @@ namespace HostFixPlugin {
                     return;
                 }
 
+                BuildPage();
+                HFLocalization.LanguageApplied += BuildPage;
                 running = true;
                 thread = new Thread(Listen) { IsBackground = true, Name = "UTS-WebConfig" };
                 thread.Start();
@@ -186,7 +189,8 @@ namespace HostFixPlugin {
                 return;
             }
             if (path == "/api/state" && method == "GET") {
-                var r = Marshal(BuildState);
+                string known = ctx.Request.QueryString["v"];
+                var r = Marshal(() => BuildState(known));
                 Write(ctx, r.status, r.ctype, r.body);
                 return;
             }
@@ -202,6 +206,8 @@ namespace HostFixPlugin {
         private static (int status, string ctype, string body) Marshal(Func<(int, string, string)> work) {
             var job = new Job { Work = work };
             queue.Enqueue(job);
+            // In the main menu nobody drains the queue: the oldest jobs, long given up, make room.
+            while (queue.Count > MaxQueueLength) queue.TryDequeue(out _);
             // Only resolves while HudManager.Update is ticking (a live lobby/game).
             if (!job.Done.Wait(4000)) {
                 // AUDIT-2026-08-15: we're answering the browser now, but the job is still sitting in
@@ -240,20 +246,76 @@ namespace HostFixPlugin {
             return dict;
         }
 
-        // State (main thread): all mod CustomOptions grouped by type + curated vanilla options.
-        private static (int, string, string) BuildState() {
+        // State (main thread). Names, values and headings of all mod CustomOptions plus the vanilla options are prepared
+        // once (listJson) and kept until one of them, or the language, changes; the page is then only sent the current
+        // selections. Before, every poll ran each of some 10,000 texts through two regular expressions.
+        private struct Prepared { public CustomOption Option, Parent; public string Name, Heading; public object[] Selections; }
+        private static readonly List<Prepared> prepared = new List<Prepared>();
+        private static readonly List<CustomOption> sent = new List<CustomOption>();   // in the order of the page
+        private static string listJson, listLanguage;
+        private static int listVersion;
+
+        private static bool ListCurrent() {
+            var options = CustomOption.options;
+            if (listJson == null || listLanguage != HFLocalization.ActiveCode || prepared.Count != options.Count) return false;
+            for (int i = 0; i < prepared.Count; i++) {
+                var p = prepared[i];
+                var o = options[i];
+                if (!ReferenceEquals(p.Option, o) || !ReferenceEquals(p.Name, o.name) || !ReferenceEquals(p.Heading, o.heading)
+                    || !ReferenceEquals(p.Selections, o.selections) || !ReferenceEquals(p.Parent, o.parent)) return false;
+            }
+            return true;
+        }
+
+        private static (int, string, string) BuildState(string known) {
             bool host = AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost;
-            var sb = new StringBuilder(16384);
-            sb.Append('{');
-            sb.Append("\"host\":").Append(host ? "true" : "false");
-            sb.Append(",\"ready\":true");
+            bool round = ShipStatus.Instance != null;
+            if (!ListCurrent()) PrepareList();
+
+            var sb = new StringBuilder(8192);
+            sb.Append("{\"host\":").Append(host ? "true" : "false");
+            sb.Append(",\"round\":").Append(round ? "true" : "false");
+            sb.Append(",\"lang\":\"").Append(Esc(HFLocalization.ActiveCode)).Append('"');
+            sb.Append(",\"v\":").Append(listVersion);
+            bool full = known != listVersion.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (full) sb.Append(',').Append(listJson);
+            // During a round nothing can be changed: a page that already has the list gets no more than this.
+            if (full || !round) {
+                sb.Append(",\"sel\":[");
+                for (int i = 0; i < sent.Count; i++) {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(Mathf.Clamp(sent[i].selection, 0, sent[i].selections.Length - 1));
+                }
+                sb.Append("],\"values\":{");
+                IGameOptions opts = null;
+                try { opts = GameManager.Instance?.LogicOptions?.currentGameOptions; } catch { }
+                bool first = true;
+                if (opts != null)
+                    foreach (var v in VanillaTable) {
+                        float value;
+                        try { value = v.Get(opts); } catch { continue; }
+                        if (!first) sb.Append(','); first = false;
+                        sb.Append('"').Append(Esc(v.Key)).Append("\":").Append(Num(value));
+                    }
+                sb.Append('}');
+            }
+            sb.Append('}');
+            return (200, "application/json; charset=utf-8", sb.ToString());
+        }
+
+        private static void PrepareList() {
+            var sb = new StringBuilder(65536);
+            prepared.Clear();
+            sent.Clear();
 
             // --- Mod options, grouped by CustomOptionType in registration order ---
-            sb.Append(",\"tabs\":[");
+            sb.Append("\"tabs\":[");
             var options = CustomOption.options;
             var typesInOrder = new List<CustomOption.CustomOptionType>();
-            foreach (var o in options)
+            foreach (var o in options) {
+                prepared.Add(new Prepared { Option = o, Parent = o.parent, Name = o.name, Heading = o.heading, Selections = o.selections });
                 if (!typesInOrder.Contains(o.type)) typesInOrder.Add(o.type);
+            }
 
             bool firstTab = true;
             foreach (var type in typesInOrder) {
@@ -266,6 +328,7 @@ namespace HostFixPlugin {
                     if (o.type != type) continue;
                     if (o.selections == null || o.selections.Length == 0) continue;
                     if (!firstOpt) sb.Append(','); firstOpt = false;
+                    sent.Add(o);
                     // TOR/mods embed TMP rich-text (<color=#..>..</color>, <b>, ..) in the display name.
                     // Strip the tags for the browser and carry the first colour over as the row colour
                     // (visual parity with the in-game menu).
@@ -274,11 +337,9 @@ namespace HostFixPlugin {
                     sb.Append("{\"id\":").Append(o.id);
                     sb.Append(",\"name\":\"").Append(Esc(cleanName)).Append('"');
                     if (nameColor != null) sb.Append(",\"color\":\"").Append(nameColor).Append('"');
-                    sb.Append(",\"header\":").Append(o.isHeader ? "true" : "false");
                     sb.Append(",\"heading\":\"").Append(Esc(StripTags(o.heading ?? "", out _))).Append('"');
                     sb.Append(",\"parent\":").Append(o.parent != null ? o.parent.id : -1);
                     sb.Append(",\"inverted\":").Append(o.invertedParent ? "true" : "false");
-                    sb.Append(",\"sel\":").Append(Mathf.Clamp(o.selection, 0, o.selections.Length - 1));
                     sb.Append(",\"selections\":[");
                     for (int i = 0; i < o.selections.Length; i++) {
                         if (i > 0) sb.Append(',');
@@ -290,43 +351,39 @@ namespace HostFixPlugin {
             }
             sb.Append(']');
 
-            // --- Vanilla options ---
+            // --- Vanilla options (their values come with every answer) ---
             sb.Append(",\"vanilla\":[");
-            IGameOptions opts = null;
-            try { opts = GameManager.Instance?.LogicOptions?.currentGameOptions; } catch { }
-            if (opts != null) {
-                bool firstV = true;
-                foreach (var v in VanillaTable) {
-                    float value;
-                    try { value = v.Get(opts); } catch { continue; }
-                    if (!firstV) sb.Append(','); firstV = false;
-                    sb.Append("{\"key\":\"").Append(Esc(v.Key)).Append('"');
-                    sb.Append(",\"label\":\"").Append(Esc(v.Label)).Append('"');
-                    sb.Append(",\"section\":\"").Append(Esc(v.Section)).Append('"');
-                    sb.Append(",\"kind\":\"").Append(v.Kind).Append('"');
-                    sb.Append(",\"value\":").Append(Num(value));
-                    if (v.Kind == "int" || v.Kind == "float") {
-                        sb.Append(",\"min\":").Append(Num(v.Min));
-                        sb.Append(",\"max\":").Append(Num(v.Max));
-                        sb.Append(",\"step\":").Append(Num(v.Step));
-                        sb.Append(",\"suffix\":\"").Append(Esc(v.Suffix ?? "")).Append('"');
-                        if (v.ZeroInf) sb.Append(",\"zeroInf\":true");
-                    } else if (v.Kind == "enum") {
-                        sb.Append(",\"labels\":[");
-                        for (int i = 0; i < v.Labels.Length; i++) {
-                            if (i > 0) sb.Append(',');
-                            sb.Append('"').Append(Esc(v.Labels[i])).Append('"');
-                        }
-                        sb.Append(']');
+            bool firstV = true;
+            foreach (var v in VanillaTable) {
+                if (!firstV) sb.Append(','); firstV = false;
+                sb.Append("{\"key\":\"").Append(Esc(v.Key)).Append('"');
+                sb.Append(",\"label\":\"").Append(Esc(Tr(v.Label))).Append('"');
+                sb.Append(",\"section\":\"").Append(Esc(Tr(v.Section))).Append('"');
+                sb.Append(",\"kind\":\"").Append(v.Kind).Append('"');
+                if (v.Kind == "int" || v.Kind == "float") {
+                    sb.Append(",\"min\":").Append(Num(v.Min));
+                    sb.Append(",\"max\":").Append(Num(v.Max));
+                    sb.Append(",\"step\":").Append(Num(v.Step));
+                    sb.Append(",\"suffix\":\"").Append(Esc(v.Suffix ?? "")).Append('"');
+                    if (v.ZeroInf) sb.Append(",\"zeroInf\":true");
+                } else if (v.Kind == "enum") {
+                    sb.Append(",\"labels\":[");
+                    for (int i = 0; i < v.Labels.Length; i++) {
+                        if (i > 0) sb.Append(',');
+                        sb.Append('"').Append(Esc(Tr(v.Labels[i]))).Append('"');
                     }
-                    sb.Append('}');
+                    sb.Append(']');
                 }
+                sb.Append('}');
             }
             sb.Append(']');
 
-            sb.Append('}');
-            return (200, "application/json; charset=utf-8", sb.ToString());
+            listJson = sb.ToString();
+            listLanguage = HFLocalization.ActiveCode;
+            listVersion++;
         }
+
+        private static string Tr(string key) => HFLocalization.Tr("hostfix.webconfig." + key);
 
         // Apply a single change (main thread, host-gated).
         private static (int, string, string) ApplySet(Dictionary<string, string> form) {
@@ -393,7 +450,8 @@ namespace HostFixPlugin {
             return (400, "text/plain", "bad scope");
         }
 
-        // Curated vanilla option table - mirrors the Among Us Normal settings menu.
+        // Curated vanilla option table - mirrors the Among Us Normal settings menu. Label, section and labels are
+        // translation keys ("hostfix.webconfig." + key).
         private sealed class VOpt {
             public string Key, Label, Section, Kind, Suffix;
             public float Min, Max, Step;
@@ -424,45 +482,45 @@ namespace HostFixPlugin {
 
             return new[] {
                 // --- Meetings & Voting ---
-                B("ConfirmImpostor", "Confirm Ejects", "Meetings & Voting",
+                B("ConfirmImpostor", "vanilla_confirm_ejects", "section_meetings_voting",
                     o => o.GetBool(BoolOptionNames.ConfirmImpostor), (o, v) => o.SetBool(BoolOptionNames.ConfirmImpostor, v)),
-                I("NumEmergencyMeetings", "Emergency Meetings", "Meetings & Voting", 0, 9, 1, "",
+                I("NumEmergencyMeetings", "vanilla_emergency_meetings", "section_meetings_voting", 0, 9, 1, "",
                     o => o.GetInt(Int32OptionNames.NumEmergencyMeetings), (o, v) => o.SetInt(Int32OptionNames.NumEmergencyMeetings, v)),
-                I("EmergencyCooldown", "Emergency Cooldown", "Meetings & Voting", 0, 60, 5, "s",
+                I("EmergencyCooldown", "vanilla_emergency_cooldown", "section_meetings_voting", 0, 60, 5, "s",
                     o => o.GetInt(Int32OptionNames.EmergencyCooldown), (o, v) => o.SetInt(Int32OptionNames.EmergencyCooldown, v)),
-                I("DiscussionTime", "Discussion Time", "Meetings & Voting", 0, 300, 15, "s",
+                I("DiscussionTime", "vanilla_discussion_time", "section_meetings_voting", 0, 300, 15, "s",
                     o => o.GetInt(Int32OptionNames.DiscussionTime), (o, v) => o.SetInt(Int32OptionNames.DiscussionTime, v)),
-                I("VotingTime", "Voting Time", "Meetings & Voting", 0, 300, 15, "s",
+                I("VotingTime", "vanilla_voting_time", "section_meetings_voting", 0, 300, 15, "s",
                     o => o.GetInt(Int32OptionNames.VotingTime), (o, v) => o.SetInt(Int32OptionNames.VotingTime, v), zeroInf: true),
-                B("AnonymousVotes", "Anonymous Votes", "Meetings & Voting",
+                B("AnonymousVotes", "vanilla_anonymous_votes", "section_meetings_voting",
                     o => o.GetBool(BoolOptionNames.AnonymousVotes), (o, v) => o.SetBool(BoolOptionNames.AnonymousVotes, v)),
 
                 // --- Roles & Gameplay ---
-                I("NumImpostors", "Impostors", "Roles & Gameplay", 1, 3, 1, "",
+                I("NumImpostors", "vanilla_impostors", "section_roles_gameplay", 1, 3, 1, "",
                     o => o.GetInt(Int32OptionNames.NumImpostors), (o, v) => o.SetInt(Int32OptionNames.NumImpostors, v)),
-                F("KillCooldown", "Kill Cooldown", "Roles & Gameplay", 10, 60, 2.5f, "s",
+                F("KillCooldown", "vanilla_kill_cooldown", "section_roles_gameplay", 10, 60, 2.5f, "s",
                     o => o.GetFloat(FloatOptionNames.KillCooldown), (o, v) => o.SetFloat(FloatOptionNames.KillCooldown, v)),
-                E("KillDistance", "Kill Distance", "Roles & Gameplay", new[] { "Short", "Medium", "Long" },
+                E("KillDistance", "vanilla_kill_distance", "section_roles_gameplay", new[] { "vanilla_kill_distance_short", "vanilla_kill_distance_medium", "vanilla_kill_distance_long" },
                     o => o.GetInt(Int32OptionNames.KillDistance), (o, v) => o.SetInt(Int32OptionNames.KillDistance, v)),
-                F("PlayerSpeedMod", "Player Speed", "Roles & Gameplay", 0.5f, 3f, 0.25f, "x",
+                F("PlayerSpeedMod", "vanilla_player_speed", "section_roles_gameplay", 0.5f, 3f, 0.25f, "x",
                     o => o.GetFloat(FloatOptionNames.PlayerSpeedMod), (o, v) => o.SetFloat(FloatOptionNames.PlayerSpeedMod, v)),
-                F("CrewLightMod", "Crewmate Vision", "Roles & Gameplay", 0.25f, 5f, 0.25f, "x",
+                F("CrewLightMod", "vanilla_crew_vision", "section_roles_gameplay", 0.25f, 5f, 0.25f, "x",
                     o => o.GetFloat(FloatOptionNames.CrewLightMod), (o, v) => o.SetFloat(FloatOptionNames.CrewLightMod, v)),
-                F("ImpostorLightMod", "Impostor Vision", "Roles & Gameplay", 0.25f, 5f, 0.25f, "x",
+                F("ImpostorLightMod", "vanilla_impostor_vision", "section_roles_gameplay", 0.25f, 5f, 0.25f, "x",
                     o => o.GetFloat(FloatOptionNames.ImpostorLightMod), (o, v) => o.SetFloat(FloatOptionNames.ImpostorLightMod, v)),
 
                 // --- Tasks ---
-                E("TaskBarMode", "Task Bar Updates", "Tasks", new[] { "Always", "Meetings", "Never" },
+                E("TaskBarMode", "vanilla_task_bar_mode", "section_tasks", new[] { "vanilla_task_bar_always", "vanilla_task_bar_meetings", "vanilla_task_bar_never" },
                     o => o.GetInt(Int32OptionNames.TaskBarMode), (o, v) => o.SetInt(Int32OptionNames.TaskBarMode, v)),
-                B("VisualTasks", "Visual Tasks", "Tasks",
+                B("VisualTasks", "vanilla_visual_tasks", "section_tasks",
                     o => o.GetBool(BoolOptionNames.VisualTasks), (o, v) => o.SetBool(BoolOptionNames.VisualTasks, v)),
-                B("GhostsDoTasks", "Ghosts Do Tasks", "Tasks",
+                B("GhostsDoTasks", "vanilla_ghosts_do_tasks", "section_tasks",
                     o => o.GetBool(BoolOptionNames.GhostsDoTasks), (o, v) => o.SetBool(BoolOptionNames.GhostsDoTasks, v)),
-                I("NumCommonTasks", "Common Tasks", "Tasks", 0, 2, 1, "",
+                I("NumCommonTasks", "vanilla_common_tasks", "section_tasks", 0, 2, 1, "",
                     o => o.GetInt(Int32OptionNames.NumCommonTasks), (o, v) => o.SetInt(Int32OptionNames.NumCommonTasks, v)),
-                I("NumLongTasks", "Long Tasks", "Tasks", 0, 15, 1, "",
+                I("NumLongTasks", "vanilla_long_tasks", "section_tasks", 0, 15, 1, "",
                     o => o.GetInt(Int32OptionNames.NumLongTasks), (o, v) => o.SetInt(Int32OptionNames.NumLongTasks, v)),
-                I("NumShortTasks", "Short Tasks", "Tasks", 0, 23, 1, "",
+                I("NumShortTasks", "vanilla_short_tasks", "section_tasks", 0, 23, 1, "",
                     o => o.GetInt(Int32OptionNames.NumShortTasks), (o, v) => o.SetInt(Int32OptionNames.NumShortTasks, v)),
             };
         }
@@ -470,15 +528,15 @@ namespace HostFixPlugin {
         // Helpers
         private static string TypeName(CustomOption.CustomOptionType type) {
             switch (type) {
-                case CustomOption.CustomOptionType.General: return "General";
-                case CustomOption.CustomOptionType.Impostor: return "Impostor";
-                case CustomOption.CustomOptionType.Neutral: return "Neutral";
-                case CustomOption.CustomOptionType.Crewmate: return "Crewmate";
-                case CustomOption.CustomOptionType.Modifier: return "Modifier";
-                case CustomOption.CustomOptionType.Guesser: return "Guesser";
-                case CustomOption.CustomOptionType.HideNSeekMain: return "Hide N Seek";
-                case CustomOption.CustomOptionType.HideNSeekRoles: return "Hide N Seek Roles";
-                case CustomOption.CustomOptionType.PropHunt: return "Prop Hunt";
+                case CustomOption.CustomOptionType.General: return Tr("tab_general");
+                case CustomOption.CustomOptionType.Impostor: return Tr("tab_impostor");
+                case CustomOption.CustomOptionType.Neutral: return Tr("tab_neutral");
+                case CustomOption.CustomOptionType.Crewmate: return Tr("tab_crewmate");
+                case CustomOption.CustomOptionType.Modifier: return Tr("tab_modifier");
+                case CustomOption.CustomOptionType.Guesser: return Tr("tab_guesser");
+                case CustomOption.CustomOptionType.HideNSeekMain: return Tr("tab_hns_main");
+                case CustomOption.CustomOptionType.HideNSeekRoles: return Tr("tab_hns_roles");
+                case CustomOption.CustomOptionType.PropHunt: return Tr("tab_prophunt");
                 default: return type.ToString();
             }
         }
@@ -498,6 +556,7 @@ namespace HostFixPlugin {
         private static string StripTags(string s, out string color) {
             color = null;
             if (string.IsNullOrEmpty(s)) return s ?? "";
+            if (s.IndexOf('<') < 0) return s.Trim();
             var m = ColorRe.Match(s);
             if (m.Success) color = "#" + m.Groups[1].Value;
             return TagRe.Replace(s, "").Trim();
@@ -522,17 +581,31 @@ namespace HostFixPlugin {
             return sb.ToString();
         }
 
-        // Embedded page
-        private static string pageHtml;
-        private static string PageHtml() {
-            if (pageHtml != null) return pageHtml;
+        // Embedded page, in the language of the game. The texts are put together on the main thread whenever the language
+        // changes (HFLocalization's tables belong to it), the HTTP thread only reads the finished page.
+        private static volatile string pageHtml;
+
+        private static readonly string[] PageTexts = {
+            "page_title", "header_title", "sub_connecting", "search_placeholder", "footer", "sub_waiting", "sub_host",
+            "sub_connected_not_host", "sub_connected", "banner_readonly", "tab_vanilla_label", "empty_no_match", "empty_none",
+            "flash_not_host", "flash_change_failed", "flash_applied", "flash_change_failed_generic", "stepper_infinite_suffix",
+        };
+
+        private static void BuildPage() {
             try {
-                pageHtml = HFLocalization.ReadResource("webconfig.html") ?? throw new FileNotFoundException("webconfig.html");
+                string html = HFLocalization.ReadResource("webconfig.html") ?? throw new FileNotFoundException("webconfig.html");
+                var sb = new StringBuilder(4096);
+                sb.Append("{\"lang\":\"").Append(Esc(HFLocalization.ActiveCode)).Append('"');
+                foreach (var key in PageTexts)
+                    sb.Append(",\"").Append(key).Append("\":\"").Append(Esc(Tr(key)).Replace("<", "\\u003c")).Append('"');
+                sb.Append('}');
+                pageHtml = html.Replace("/*TEXTS*/{}", sb.ToString());
             } catch (Exception e) {
                 pageHtml = "<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;background:#111;color:#eee'>"
                          + "<h2>Web config page failed to load</h2><pre>" + e.Message + "</pre>";
             }
-            return pageHtml;
         }
+
+        private static string PageHtml() => pageHtml;
     }
 }

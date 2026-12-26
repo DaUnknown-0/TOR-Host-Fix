@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Among Us - Settings</title>
+<title>Among Us</title>
 <style>
   /* Among Us lobby-pane look: grey frame around a dark body, upper-case headings, flat striped buttons */
   :root {
@@ -94,24 +94,31 @@
 </head>
 <body>
 <header>
-  <div class="title"><span class="dot" id="dot"></span> Among Us &mdash; Lobby Settings</div>
-  <div class="sub" id="sub">Connecting&hellip;</div>
+  <div class="title"><span class="dot" id="dot"></span> <span id="head"></span></div>
+  <div class="sub" id="sub"></div>
 </header>
 <div class="banner" id="banner"></div>
 <div class="toolbar">
-  <input class="search" id="search" placeholder="Search all settings&hellip;" autocomplete="off">
+  <input class="search" id="search" autocomplete="off">
 </div>
 <div class="tabs" id="tabs"></div>
-<main id="main"><div class="list"><div class="empty">Loading&hellip;</div></div></main>
-<div class="foot">Host-only editor &middot; served locally by TOR - Host Tools &middot; changes apply live to the lobby</div>
+<main id="main"></main>
+<div class="foot" id="foot"></div>
 <div class="flash" id="flash"></div>
 
 <script>
+const TX = /*TEXTS*/{};          // the texts in the language of the game, filled in by the mod
 let STATE = null;
 let activeTab = null;
 let filter = "";
 
 const $ = id => document.getElementById(id);
+
+document.title = TX.page_title;
+$("head").textContent = TX.header_title;
+$("sub").textContent = TX.sub_connecting;
+$("search").placeholder = TX.search_placeholder;
+$("foot").textContent = TX.footer;
 
 function flash(msg, err) {
   const f = $("flash");
@@ -119,26 +126,40 @@ function flash(msg, err) {
   clearTimeout(f._t); f._t = setTimeout(() => f.className = "flash", 1600);
 }
 
+// The names and values come once (tabs, vanilla), later answers carry only the selections. In a round there is nothing
+// to change, so the game sends next to nothing and is asked less often.
+let lastText = "", busy = false;
 async function fetchState() {
+  if (busy) return;
+  busy = true;
   try {
-    const r = await fetch("/api/state", { cache:"no-store" });
+    const r = await fetch("/api/state?v=" + (STATE ? STATE.v : ""), { cache:"no-store" });
     if (!r.ok) throw new Error(r.status);
-    STATE = await r.json();
+    const text = await r.text();
+    if (text === lastText) return;
+    const s = JSON.parse(text);
+    if (s.lang !== TX.lang) { location.reload(); return; }
+    lastText = text;
+    if (!s.tabs) { s.tabs = STATE.tabs; s.vanilla = STATE.vanilla; }
+    if (s.sel) { let i = 0; s.tabs.forEach(t => t.options.forEach(o => o.sel = s.sel[i++])); }
+    if (s.values) s.vanilla.forEach(o => o.value = s.values[o.key]);
+    STATE = s;
     render();
   } catch (e) {
-    $("sub").textContent = "Waiting for the game (open a lobby)…";
+    lastText = "";
+    $("sub").textContent = TX.sub_waiting;
     $("dot").className = "dot off";
-  }
+  } finally { busy = false; }
 }
 
 async function setOption(params) {
   try {
     const body = Object.entries(params).map(([k,v]) => k+"="+encodeURIComponent(v)).join("&");
     const r = await fetch("/api/set", { method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded"}, body });
-    if (r.status === 403) { flash("Not host — read-only", true); }
-    else if (!r.ok) { flash("Change failed ("+r.status+")", true); }
-    else { flash("Applied"); }
-  } catch (e) { flash("Change failed", true); }
+    if (r.status === 403) { flash(TX.flash_not_host, true); }
+    else if (!r.ok) { flash(TX.flash_change_failed.replace("{0}", r.status), true); }
+    else { flash(TX.flash_applied); }
+  } catch (e) { flash(TX.flash_change_failed_generic, true); }
   fetchState();
 }
 
@@ -154,30 +175,30 @@ function optHidden(o, byId) {
 function render() {
   if (!STATE) return;
   $("dot").className = "dot" + (STATE.host ? "" : " off");
-  $("sub").textContent = STATE.host
-    ? "You are host — changes apply to everyone in the lobby"
-    : (STATE.ready ? "Connected (not host)" : "Connected");
+  $("sub").textContent = STATE.round ? TX.sub_connected : STATE.host ? TX.sub_host : TX.sub_connected_not_host;
   const banner = $("banner");
-  if (!STATE.host) { banner.className = "banner show"; banner.textContent = "Read-only: you are not the host. Only the host can change settings."; }
+  if (!STATE.host) { banner.className = "banner show"; banner.textContent = TX.banner_readonly; }
   else banner.className = "banner";
 
   // Build tab list: mod option types + vanilla
   const tabs = STATE.tabs.filter(t => t.options.length > 0);
   const tabDefs = tabs.map(t => ({ key:"mod:"+t.type, label:t.name, count:t.options.length }));
-  tabDefs.push({ key:"vanilla", label:"Vanilla (Among Us)", count:STATE.vanilla.length });
+  const vanilla = STATE.vanilla.filter(o => o.value !== undefined);
+  tabDefs.push({ key:"vanilla", label:TX.tab_vanilla_label, count:vanilla.length });
   if (!activeTab || !tabDefs.some(t => t.key === activeTab)) activeTab = tabDefs[0] && tabDefs[0].key;
 
   const tabsEl = $("tabs"); tabsEl.innerHTML = "";
   tabDefs.forEach(t => {
     const el = document.createElement("div");
     el.className = "tab" + (t.key === activeTab ? " active" : "");
-    el.innerHTML = t.label + '<span class="cnt">'+t.count+'</span>';
+    el.textContent = t.label;
+    const cnt = document.createElement("span"); cnt.className = "cnt"; cnt.textContent = t.count; el.appendChild(cnt);
     el.onclick = () => { activeTab = t.key; render(); };
     tabsEl.appendChild(el);
   });
 
   const main = $("main");
-  if (STATE.host) main.removeAttribute("disabled"); else main.setAttribute("disabled","");
+  if (STATE.host && !STATE.round) main.removeAttribute("disabled"); else main.setAttribute("disabled","");
   const list = document.createElement("div"); list.className = "list";
 
   const f = filter.trim().toLowerCase();
@@ -185,7 +206,7 @@ function render() {
 
   if (activeTab === "vanilla") {
     let curSection = null;
-    STATE.vanilla.forEach(o => {
+    vanilla.forEach(o => {
       if (f && !o.label.toLowerCase().includes(f)) return;
       if (!f && o.section && o.section !== curSection) {
         curSection = o.section;
@@ -207,7 +228,7 @@ function render() {
     }
   }
 
-  if (shown === 0) { const e = document.createElement("div"); e.className="empty"; e.textContent = f ? "No settings match your search." : "No settings here."; list.appendChild(e); }
+  if (shown === 0) { const e = document.createElement("div"); e.className="empty"; e.textContent = f ? TX.empty_no_match : TX.empty_none; list.appendChild(e); }
   main.innerHTML = ""; main.appendChild(list);
 }
 
@@ -270,7 +291,7 @@ function numStepper(o, cb) {
   const inc = document.createElement("button"); inc.textContent = "+";
   const suffix = o.suffix || "";
   const fmt = v => (o.kind === "float" ? (Math.round(v*100)/100) : v) + suffix +
-    (o.zeroInf && v <= o.min ? " (∞)" : "");
+    (o.zeroInf && v <= o.min ? TX.stepper_infinite_suffix : "");
   val.textContent = fmt(o.value);
   const step = o.step || 1;
   const clamp = v => Math.min(o.max, Math.max(o.min, Math.round(v/step)*step));
@@ -285,7 +306,15 @@ function numStepper(o, cb) {
 $("search").addEventListener("input", e => { filter = e.target.value; render(); });
 
 fetchState();
-setInterval(() => { if (!document.querySelector("select:focus")) fetchState(); }, 3000);
+// A hidden tab asks nothing, coming back asks at once.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) fetchState(); });
+let tick = 0;
+setInterval(() => {
+  tick++;
+  if (document.hidden || document.querySelector("select:focus")) return;
+  if (STATE && STATE.round && tick % 5) return;
+  fetchState();
+}, 3000);
 </script>
 </body>
 </html>

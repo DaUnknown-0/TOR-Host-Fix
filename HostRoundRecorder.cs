@@ -226,9 +226,19 @@ internal static class HostRoundRecorder {
         HostStats.OnRound(r);
     }
 
-    // the map from the ship (a random map setting overrides the lobby's); Atlas/Submerged: id -1 and the ship's name
+    // Unknown's Atlas builds its maps on the Skeld's ship: the real map is in the AppDomain while it stands
+    private static string AtlasMapNow() {
+        try {
+            if (AppDomain.CurrentDomain.GetData("UnknownsAtlas.ActiveMap") is not string key || key.Length == 0) return null;
+            if (AppDomain.CurrentDomain.GetData("UnknownsAtlas.ActiveMapName") is string name && name.Length > 0) return name;
+            return char.ToUpperInvariant(key[0]) + key.Substring(1);
+        } catch { return null; }
+    }
+
+    // the map from the ship (a random map setting overrides the lobby's); Atlas/Submerged: id -1 and the map's name
     private static (int, string) MapNow() {
         try {
+            if (AtlasMapNow() is { } atlas) return (-1, atlas);
             var ship = ShipStatus.Instance;
             if (ship == null) return (-1, "");
             string cls = "";
