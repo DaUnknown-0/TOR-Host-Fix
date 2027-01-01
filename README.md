@@ -1,5 +1,9 @@
 # TOR - Host Tools
 
+> **TOR - Host Tools goes on in Rust: [HostTools-rust](https://github.com/DaUnknown-0/HostTools-rust).** Version 1.3.1 is the last one in C#. It fetches the Rust versions of all our
+> installed mods by itself and asks for a restart, your settings stay. If a start fails, the C# mods come back.
+> The 64-bit game (Epic Games, Microsoft Store) has no Rust version and stays on 1.3.1.
+
 A host-only plugin (formerly **TOR - Hostfix**) for [The Other Roles](https://github.com/TheOtherRolesAU/TheOtherRoles) (TOR) 4.8.0 that patches several host-side bugs **without modifying TOR's source**. It resolves TOR types via reflection, so it stays a no-op if TOR's internals change rather than crashing.
 
 This mod is not affiliated with Among Us or Innersloth LLC, and the content contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Portions of the materials contained herein are property of Innersloth LLC. © Innersloth LLC.
